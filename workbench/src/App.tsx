@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Project, ProjectData } from './types'
+import type { AppState, Project, ProjectData, StageId } from './types'
 import { createId, loadState, saveState } from './storage'
 import { moveItem } from './utils'
+import { deriveStageViews } from './stages'
+import type { ScanResult } from './projectImport'
 import Sidebar from './components/Sidebar'
 import VideoPanel from './components/VideoPanel'
 import SopPanel from './components/SopPanel'
 import KeyframePanel from './components/KeyframePanel'
+import ImportPanel from './components/ImportPanel'
+import StagePanel from './components/StagePanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -16,6 +20,7 @@ function projectLabel(p: Project): string {
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState())
   const [videoStatus, setVideoStatus] = useState({ selected: false, ready: false })
+  const [importFeedback, setImportFeedback] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -27,6 +32,8 @@ export default function App() {
   const activeData: ProjectData = activeProject
     ? state.projectData[activeProject.id] ?? { sops: [], keyframes: [] }
     : { sops: [], keyframes: [] }
+
+  const stageViews = activeProject ? deriveStageViews(activeData) : []
 
   const patchProjectData = useCallback(
     (projectId: string, patch: (d: ProjectData) => ProjectData) => {
@@ -195,6 +202,88 @@ export default function App() {
     [patchProjectData],
   )
 
+  // ---------- 项目导入与四阶段 ----------
+  const setProjectStation = useCallback((projectId: string, station: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === projectId ? { ...p, station } : p,
+      ),
+    }))
+  }, [])
+
+  const handleImported = useCallback(
+    (result: ScanResult, station: string) => {
+      if (!activeProject) return
+      const existing = activeData.keyframes.length
+      let feedback: string
+      let keyframes: ProjectData['keyframes'] | null = null
+
+      if (existing === 0) {
+        const rows =
+          result.frameRows.length > 0
+            ? result.frameRows
+            : result.import.images
+                .filter((i) => i.time !== null)
+                .map((i) => ({ time: i.time as number, note: i.name }))
+        if (rows.length > 0) {
+          keyframes = rows.map((r) => ({
+            id: createId(),
+            time: r.time,
+            sopStepId: null,
+            ...(r.note ? { note: r.note } : {}),
+          }))
+          feedback = `已从${
+            result.frameRows.length > 0 ? '抽帧 TSV' : '带时间的文件名'
+          }恢复 ${rows.length} 个关键帧。`
+        } else {
+          feedback = '未发现可恢复的关键帧（无抽帧 TSV 且文件名不含时间）。'
+        }
+      } else {
+        feedback = '检测到已有网页关键帧草稿，优先保留，未覆盖。'
+      }
+
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        import: result.import,
+        ...(keyframes ? { keyframes } : {}),
+      }))
+      if (station.trim() && station.trim() !== activeProject.station) {
+        setProjectStation(activeProject.id, station.trim())
+      }
+      setImportFeedback(feedback)
+    },
+    [activeProject, activeData.keyframes.length, patchProjectData, setProjectStation],
+  )
+
+  const confirmStage = useCallback(
+    (stageId: StageId) => {
+      if (!activeProject) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        stages: {
+          ...(d.stages ?? {}),
+          [stageId]: { status: 'confirmed', note: d.stages?.[stageId]?.note ?? '' },
+        },
+      }))
+    },
+    [activeProject, patchProjectData],
+  )
+
+  const updateStageNote = useCallback(
+    (stageId: StageId, note: string) => {
+      if (!activeProject) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        stages: {
+          ...(d.stages ?? {}),
+          [stageId]: { status: d.stages?.[stageId]?.status ?? 'pending', note },
+        },
+      }))
+    },
+    [activeProject, patchProjectData],
+  )
+
   // 非输入区域按 S 记录当前帧
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -240,6 +329,18 @@ export default function App() {
                 </p>
               </div>
             </header>
+            <ImportPanel
+              importData={activeData.import ?? null}
+              station={activeProject.station}
+              sku={activeProject.sku}
+              feedback={importFeedback}
+              onImported={handleImported}
+            />
+            <StagePanel
+              views={stageViews}
+              onConfirm={confirmStage}
+              onNoteChange={updateStageNote}
+            />
             <VideoPanel videoRef={videoRef} onStatusChange={setVideoStatus} />
             <SopPanel
               sops={activeData.sops}

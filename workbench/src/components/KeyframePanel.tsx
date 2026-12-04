@@ -95,6 +95,11 @@ export default function KeyframePanel(props: Props) {
               </span>
               <span className="kf-index">#{index + 1}</span>
               <span className="kf-time">{formatTimeTenths(kf.time)}</span>
+              {kf.note && (
+                <span className="kf-note" title={kf.note}>
+                  {kf.note}
+                </span>
+              )}
               <button
                 className="btn small"
                 onClick={() => props.onJump(kf.time)}
