@@ -1,3 +1,3 @@
 # DeepSeekherness
 
-DeepSeek Super Agent 的测试仓库。
+本仓库用于验证 DeepSeek Super Agent 的 GitHub 工单流程。
