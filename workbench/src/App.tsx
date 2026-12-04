@@ -1,0 +1,278 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AppState, Project, ProjectData } from './types'
+import { createId, loadState, saveState } from './storage'
+import { moveItem } from './utils'
+import Sidebar from './components/Sidebar'
+import VideoPanel from './components/VideoPanel'
+import SopPanel from './components/SopPanel'
+import KeyframePanel from './components/KeyframePanel'
+import './App.css'
+
+function projectLabel(p: Project): string {
+  const parts = [p.station, p.sku].filter(Boolean)
+  return parts.join(' / ') || '未命名项目'
+}
+
+export default function App() {
+  const [state, setState] = useState<AppState>(() => loadState())
+  const [videoStatus, setVideoStatus] = useState({ selected: false, ready: false })
+  const videoRef = useRef<HTMLVideoElement>(null)
+
+  useEffect(() => {
+    saveState(state)
+  }, [state])
+
+  const activeProject =
+    state.projects.find((p) => p.id === state.activeProjectId) ?? null
+  const activeData: ProjectData = activeProject
+    ? state.projectData[activeProject.id] ?? { sops: [], keyframes: [] }
+    : { sops: [], keyframes: [] }
+
+  const patchProjectData = useCallback(
+    (projectId: string, patch: (d: ProjectData) => ProjectData) => {
+      setState((prev) => ({
+        ...prev,
+        projectData: {
+          ...prev.projectData,
+          [projectId]: patch(
+            prev.projectData[projectId] ?? { sops: [], keyframes: [] },
+          ),
+        },
+      }))
+    },
+    [],
+  )
+
+  // ---------- 项目 ----------
+  const addProject = useCallback((station: string, sku: string) => {
+    const id = createId()
+    setState((prev) => ({
+      ...prev,
+      projects: [
+        ...prev.projects,
+        { id, station, sku, createdAt: Date.now() },
+      ],
+      activeProjectId: id,
+    }))
+  }, [])
+
+  const removeProject = useCallback((id: string) => {
+    setState((prev) => {
+      const projects = prev.projects.filter((p) => p.id !== id)
+      const projectData = { ...prev.projectData }
+      delete projectData[id]
+      const activeProjectId =
+        prev.activeProjectId === id ? projects[0]?.id ?? null : prev.activeProjectId
+      return { ...prev, projects, projectData, activeProjectId }
+    })
+  }, [])
+
+  const selectProject = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, activeProjectId: id }))
+  }, [])
+
+  const setSidebarWidth = useCallback((width: number) => {
+    const clamped = Math.max(160, Math.min(560, width))
+    setState((prev) => ({ ...prev, sidebarWidth: clamped, sidebarCollapsed: false }))
+  }, [])
+
+  const toggleSidebar = useCallback(() => {
+    setState((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }))
+  }, [])
+
+  // ---------- SOP ----------
+  const addSopStep = useCallback(
+    (projectId: string) => {
+      patchProjectData(projectId, (d) => ({
+        ...d,
+        sops: [...d.sops, { id: createId(), text: '' }],
+      }))
+    },
+    [patchProjectData],
+  )
+
+  const updateSopStep = useCallback(
+    (projectId: string, stepId: string, text: string) => {
+      patchProjectData(projectId, (d) => ({
+        ...d,
+        sops: d.sops.map((s) => (s.id === stepId ? { ...s, text } : s)),
+      }))
+    },
+    [patchProjectData],
+  )
+
+  const moveSopStep = useCallback(
+    (projectId: string, stepId: string, dir: -1 | 1) => {
+      patchProjectData(projectId, (d) => {
+        const index = d.sops.findIndex((s) => s.id === stepId)
+        const to = index + dir
+        if (index < 0 || to < 0 || to >= d.sops.length) return d
+        return { ...d, sops: moveItem(d.sops, index, to) }
+      })
+    },
+    [patchProjectData],
+  )
+
+  const reorderSops = useCallback(
+    (projectId: string, from: number, to: number) => {
+      patchProjectData(projectId, (d) => ({ ...d, sops: moveItem(d.sops, from, to) }))
+    },
+    [patchProjectData],
+  )
+
+  const removeSopStep = useCallback(
+    (projectId: string, stepId: string) => {
+      patchProjectData(projectId, (d) => ({
+        ...d,
+        sops: d.sops.filter((s) => s.id !== stepId),
+        // 步骤被删除后，清空指向它的关键帧关联
+        keyframes: d.keyframes.map((k) =>
+          k.sopStepId === stepId ? { ...k, sopStepId: null } : k,
+        ),
+      }))
+    },
+    [patchProjectData],
+  )
+
+  // ---------- 关键帧 ----------
+  const markCurrentFrame = useCallback(() => {
+    const video = videoRef.current
+    if (!activeProject || !video || !videoStatus.ready) return
+    const time = video.currentTime
+    patchProjectData(activeProject.id, (d) => ({
+      ...d,
+      keyframes: [...d.keyframes, { id: createId(), time, sopStepId: null }],
+    }))
+  }, [activeProject, videoStatus.ready, patchProjectData])
+
+  const jumpToTime = useCallback((time: number) => {
+    const video = videoRef.current
+    if (!video) return
+    video.currentTime = time
+  }, [])
+
+  const moveKeyframe = useCallback(
+    (projectId: string, keyframeId: string, dir: -1 | 1) => {
+      patchProjectData(projectId, (d) => {
+        const index = d.keyframes.findIndex((k) => k.id === keyframeId)
+        const to = index + dir
+        if (index < 0 || to < 0 || to >= d.keyframes.length) return d
+        return { ...d, keyframes: moveItem(d.keyframes, index, to) }
+      })
+    },
+    [patchProjectData],
+  )
+
+  const reorderKeyframes = useCallback(
+    (projectId: string, from: number, to: number) => {
+      patchProjectData(projectId, (d) => ({
+        ...d,
+        keyframes: moveItem(d.keyframes, from, to),
+      }))
+    },
+    [patchProjectData],
+  )
+
+  const removeKeyframe = useCallback(
+    (projectId: string, keyframeId: string) => {
+      patchProjectData(projectId, (d) => ({
+        ...d,
+        keyframes: d.keyframes.filter((k) => k.id !== keyframeId),
+      }))
+    },
+    [patchProjectData],
+  )
+
+  const associateKeyframe = useCallback(
+    (projectId: string, keyframeId: string, sopStepId: string | null) => {
+      patchProjectData(projectId, (d) => ({
+        ...d,
+        keyframes: d.keyframes.map((k) =>
+          k.id === keyframeId ? { ...k, sopStepId } : k,
+        ),
+      }))
+    },
+    [patchProjectData],
+  )
+
+  // 非输入区域按 S 记录当前帧
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 's') return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      markCurrentFrame()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [markCurrentFrame])
+
+  return (
+    <div className="app">
+      <Sidebar
+        projects={state.projects}
+        activeProjectId={state.activeProjectId}
+        sidebarWidth={state.sidebarWidth}
+        sidebarCollapsed={state.sidebarCollapsed}
+        onAddProject={addProject}
+        onRemoveProject={removeProject}
+        onSelectProject={selectProject}
+        onResizeWidth={setSidebarWidth}
+        onToggleCollapse={toggleSidebar}
+      />
+      <main className="main">
+        {activeProject ? (
+          <>
+            <header className="main-header">
+              <div>
+                <h1>{projectLabel(activeProject)}</h1>
+                <p className="muted">
+                  工位：{activeProject.station}　SKU：{activeProject.sku}
+                </p>
+              </div>
+            </header>
+            <VideoPanel videoRef={videoRef} onStatusChange={setVideoStatus} />
+            <SopPanel
+              sops={activeData.sops}
+              projectLabel={projectLabel(activeProject)}
+              onAddStep={() => addSopStep(activeProject.id)}
+              onChangeText={(stepId, text) =>
+                updateSopStep(activeProject.id, stepId, text)
+              }
+              onMove={(stepId, dir) => moveSopStep(activeProject.id, stepId, dir)}
+              onReorder={(from, to) => reorderSops(activeProject.id, from, to)}
+              onRemove={(stepId) => removeSopStep(activeProject.id, stepId)}
+            />
+            <KeyframePanel
+              keyframes={activeData.keyframes}
+              sops={activeData.sops}
+              videoReady={videoStatus.ready}
+              onMarkCurrentFrame={markCurrentFrame}
+              onJump={jumpToTime}
+              onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
+              onReorder={(from, to) => reorderKeyframes(activeProject.id, from, to)}
+              onRemove={(id) => removeKeyframe(activeProject.id, id)}
+              onAssociate={(id, sopStepId) =>
+                associateKeyframe(activeProject.id, id, sopStepId)
+              }
+            />
+          </>
+        ) : (
+          <div className="empty-state">
+            <p className="empty-title">标注工作台</p>
+            <p className="muted">请先在左侧创建或选择一个项目。</p>
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}
