@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Box, Project, ProjectData, StageId } from './types'
+import type { AppState, Box, ImportedImage, Project, ProjectData, StageId } from './types'
 import { createId, loadState, saveState } from './storage'
 import { moveItem } from './utils'
 import { deriveStageViews } from './stages'
 import type { ScanResult } from './projectImport'
-import { exportAnnotations, planExport } from './export'
+import { exportAnnotations, planExport, parseVocXml } from './export'
 import type { ExportResult } from './export'
 import Sidebar from './components/Sidebar'
 import VideoPanel from './components/VideoPanel'
@@ -13,6 +13,7 @@ import KeyframePanel from './components/KeyframePanel'
 import ImportPanel from './components/ImportPanel'
 import StagePanel from './components/StagePanel'
 import AnnotationPanel from './components/AnnotationPanel'
+import ImageEditorPanel from './components/ImageEditorPanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -30,6 +31,7 @@ export default function App() {
   const [exporting, setExporting] = useState(false)
   const [exportResult, setExportResult] = useState<ExportResult | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -428,9 +430,95 @@ export default function App() {
       if (station.trim() && station.trim() !== activeProject.station) {
         setProjectStation(activeProject.id, station.trim())
       }
+      setImageUrls((prev) => ({ ...prev, ...result.imageUrls }))
       setImportFeedback(feedback)
     },
     [activeProject, activeData.keyframes.length, patchProjectData, setProjectStation],
+  )
+
+  // ---------- 图片标注编辑器 ----------
+  const saveImageBoxes = useCallback(
+    (imageId: string, boxes: Box[]) => {
+      if (!activeProject) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        import: d.import
+          ? {
+              ...d.import,
+              images: d.import.images.map((img) =>
+                img.id === imageId ? { ...img, boxes } : img,
+              ),
+            }
+          : d.import,
+      }))
+    },
+    [activeProject, patchProjectData],
+  )
+
+  const loadEditorImages = useCallback(
+    (files: File[]) => {
+      if (!activeProject) return
+      const imgFiles = files.filter((f) => /\.(jpg|jpeg|png)$/i.test(f.name))
+      const xmlFiles = files.filter((f) => /\.xml$/i.test(f.name))
+      const newImages: ImportedImage[] = []
+      const newUrls: Record<string, string> = {}
+      for (const f of imgFiles) {
+        const id = createId()
+        let url = ''
+        try {
+          url = URL.createObjectURL(f)
+        } catch {
+          url = ''
+        }
+        const base = f.name.replace(/\.(jpg|jpeg|png)$/i, '')
+        const xml = xmlFiles.find((x) => x.name.toLowerCase() === `${base.toLowerCase()}.xml`)
+        newImages.push({ id, name: f.name, relativePath: f.name, hasXml: !!xml, time: null })
+        newUrls[id] = url
+      }
+      // 解析 XML 恢复框（需图片尺寸，留待异步处理）
+      void (async () => {
+        const sized: ImportedImage[] = []
+        for (const img of newImages) {
+          const url = newUrls[img.id]
+          if (!url) {
+            sized.push(img)
+            continue
+          }
+          try {
+            const size = await new Promise<{ w: number; h: number }>((resolve, reject) => {
+              const im = new Image()
+              im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight })
+              im.onerror = () => reject(new Error('load fail'))
+              im.src = url
+            })
+            const base = img.name.replace(/\.(jpg|jpeg|png)$/i, '')
+            const xml = xmlFiles.find((x) => x.name.toLowerCase() === `${base.toLowerCase()}.xml`)
+            if (xml) {
+              const text = await xml.text()
+              sized.push({ ...img, boxes: parseVocXml(text, size.w, size.h) })
+            } else {
+              sized.push(img)
+            }
+          } catch {
+            sized.push(img)
+          }
+        }
+        patchProjectData(activeProject.id, (d) => {
+          const existing = d.import?.images ?? []
+          const byName = new Map(existing.map((i) => [i.name, i]))
+          const merged = sized.map((img) => {
+            const prev = byName.get(img.name)
+            return prev ? { ...prev, ...img, boxes: img.boxes ?? prev.boxes } : img
+          })
+          return {
+            ...d,
+            import: { ...(d.import ?? { dirName: '', images: [], labels: [], labelsSource: null, docs: [], importedAt: Date.now() }), images: [...existing, ...merged.filter((m) => !byName.has(m.name))] },
+          }
+        })
+        setImageUrls((prev) => ({ ...prev, ...newUrls }))
+      })()
+    },
+    [activeProject, patchProjectData],
   )
 
   const confirmStage = useCallback(
@@ -582,6 +670,17 @@ export default function App() {
               onDeleteBox={deleteBox}
               onJump={jumpToTime}
               onExport={handleExport}
+            />
+            <ImageEditorPanel
+              images={activeData.import?.images ?? []}
+              imageUrls={imageUrls}
+              classes={projectClasses}
+              history={historyClasses}
+              importLabels={importLabels}
+              sops={activeData.sops}
+              onSaveImage={saveImageBoxes}
+              onCreateClass={createClass}
+              onLoadImages={loadEditorImages}
             />
             <SopPanel
               sops={activeData.sops}

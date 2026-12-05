@@ -33,6 +33,8 @@ export interface ImportedFile {
 export interface ScanResult {
   import: ProjectImport
   frameRows: FrameRow[]
+  /** imageId → object URL（会话内有效，不持久化） */
+  imageUrls: Record<string, string>
 }
 
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png'])
@@ -215,6 +217,7 @@ export async function scanProjectFiles(
   const images: ImportedImage[] = []
   const docs: ImportedDoc[] = []
   const xmlBases = new Set<string>()
+  const imageUrls: Record<string, string> = {}
   let labels: string[] = []
   let labelsSource: ProjectImport['labelsSource'] = null
   let frameRows: FrameRow[] = []
@@ -227,13 +230,15 @@ export async function scanProjectFiles(
     const e = ext(f.name)
     const lower = f.name.toLowerCase()
     if (IMAGE_EXTS.has(e)) {
+      const id = createId()
       images.push({
-        id: createId(),
+        id,
         name: f.name,
         relativePath: f.relativePath,
         hasXml: xmlBases.has(base(f.name).toLowerCase()),
         time: parseTimeFromFilename(f.name),
       })
+      imageUrls[id] = createObjectUrl(f.file)
     } else if (e === 'xml') {
       // 已在上面收集基名，这里跳过
     } else if (lower === 'labels.txt' || lower === 'classes.txt') {
@@ -270,5 +275,17 @@ export async function scanProjectFiles(
       importedAt: Date.now(),
     },
     frameRows,
+    imageUrls,
   }
+}
+
+function createObjectUrl(file: File): string {
+  try {
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      return URL.createObjectURL(file)
+    }
+  } catch {
+    // 忽略
+  }
+  return ''
 }
