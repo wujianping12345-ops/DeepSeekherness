@@ -39,6 +39,8 @@ export default function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
+  /** 导入项目后自动加载的第一个视频（会话内有效） */
+  const [autoVideo, setAutoVideo] = useState<{ url: string; name: string } | null>(null)
   const [view, setView] = useState<View>('workbench')
   const videoRef = useRef<HTMLVideoElement>(null)
 
@@ -562,6 +564,11 @@ export default function App() {
         setProjectStation(activeProject.id, station.trim())
       }
       setImageUrls((prev) => ({ ...prev, ...result.imageUrls }))
+      const firstVideo = result.import.videos?.[0]
+      if (firstVideo) {
+        const url = result.videoUrls[firstVideo.relativePath]
+        if (url) setAutoVideo({ url, name: firstVideo.name })
+      }
       setImportFeedback(feedback)
     },
     [activeProject, activeData.keyframes.length, patchProjectData, setProjectStation],
@@ -844,6 +851,7 @@ export default function App() {
                 hasSelectedKeyframe={!!selectedKeyframe}
                 images={activeData.import?.images ?? []}
                 imageUrls={imageUrls}
+                autoVideo={autoVideo}
               />
             </div>
             {view === 'workbench' && (

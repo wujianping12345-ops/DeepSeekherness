@@ -26,6 +26,8 @@ interface Props {
   /** 导入的示范图（用于与视频切换对照） */
   images: ImportedImage[]
   imageUrls: Record<string, string>
+  /** 导入项目后自动加载的第一个视频（会话内有效） */
+  autoVideo?: { url: string; name: string } | null
 }
 
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]
@@ -44,6 +46,7 @@ export default function VideoPanel({
   hasSelectedKeyframe,
   images,
   imageUrls,
+  autoVideo,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
@@ -68,6 +71,22 @@ export default function VideoPanel({
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
     }
   }, [])
+
+  // 导入项目后自动加载第一个视频
+  useEffect(() => {
+    if (!autoVideo) return
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+    objectUrlRef.current = autoVideo.url
+    setVideoSrc(autoVideo.url)
+    setFileName(autoVideo.name)
+    setError(null)
+    setPlaying(false)
+    setCurrentTime(0)
+    setDuration(0)
+    setRate(1)
+    setMode('video')
+    onStatusChange({ selected: true, ready: false })
+  }, [autoVideo, onStatusChange])
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = rate

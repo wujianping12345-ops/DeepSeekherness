@@ -50,6 +50,12 @@ export interface ImportedImage {
   boxes?: Box[]
 }
 
+/** 导入的项目视频（仅保存元数据，不含文件内容） */
+export interface ImportedVideo {
+  name: string
+  relativePath: string
+}
+
 /** 项目自带的文档（PDF / 各类 TSV） */
 export interface ImportedDoc {
   name: string
@@ -64,6 +70,8 @@ export interface ProjectImport {
   labels: string[]
   labelsSource: 'labels.txt' | 'classes.txt' | null
   docs: ImportedDoc[]
+  /** 项目目录中的视频文件（按文件名排序，第一个用于导入后自动加载） */
+  videos?: ImportedVideo[]
   importedAt: number
 }
 

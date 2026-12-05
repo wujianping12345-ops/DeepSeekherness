@@ -1,5 +1,5 @@
 import { createId } from './storage'
-import type { ImportedDoc, ImportedImage, ProjectImport } from './types'
+import type { ImportedDoc, ImportedImage, ImportedVideo, ProjectImport } from './types'
 
 // File System Access API 最小类型声明（不依赖 TS lib 版本）
 interface FsHandle {
@@ -35,9 +35,12 @@ export interface ScanResult {
   frameRows: FrameRow[]
   /** imageId → object URL（会话内有效，不持久化） */
   imageUrls: Record<string, string>
+  /** 视频相对路径 → object URL（会话内有效，不持久化） */
+  videoUrls: Record<string, string>
 }
 
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png'])
+const VIDEO_EXTS = new Set(['mp4', 'mov', 'webm', 'm4v'])
 
 function ext(name: string): string {
   const i = name.lastIndexOf('.')
@@ -215,9 +218,11 @@ export async function scanProjectFiles(
   files: ImportedFile[],
 ): Promise<ScanResult> {
   const images: ImportedImage[] = []
+  const videos: ImportedVideo[] = []
   const docs: ImportedDoc[] = []
   const xmlBases = new Set<string>()
   const imageUrls: Record<string, string> = {}
+  const videoUrls: Record<string, string> = {}
   let labels: string[] = []
   let labelsSource: ProjectImport['labelsSource'] = null
   let frameRows: FrameRow[] = []
@@ -239,6 +244,9 @@ export async function scanProjectFiles(
         time: parseTimeFromFilename(f.name),
       })
       imageUrls[id] = createObjectUrl(f.file)
+    } else if (VIDEO_EXTS.has(e)) {
+      videos.push({ name: f.name, relativePath: f.relativePath })
+      videoUrls[f.relativePath] = createObjectUrl(f.file)
     } else if (e === 'xml') {
       // 已在上面收集基名，这里跳过
     } else if (lower === 'labels.txt' || lower === 'classes.txt') {
@@ -264,6 +272,7 @@ export async function scanProjectFiles(
       (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY) ||
       a.name.localeCompare(b.name),
   )
+  videos.sort((a, b) => a.name.localeCompare(b.name))
 
   return {
     import: {
@@ -272,10 +281,12 @@ export async function scanProjectFiles(
       labels,
       labelsSource,
       docs,
+      videos,
       importedAt: Date.now(),
     },
     frameRows,
     imageUrls,
+    videoUrls,
   }
 }
 
