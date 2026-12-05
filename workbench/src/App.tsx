@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Project, ProjectData, StageId } from './types'
+import type { AppState, Box, Project, ProjectData, StageId } from './types'
 import { createId, loadState, saveState } from './storage'
 import { moveItem } from './utils'
 import { deriveStageViews } from './stages'
 import type { ScanResult } from './projectImport'
+import { exportAnnotations, planExport } from './export'
+import type { ExportResult } from './export'
 import Sidebar from './components/Sidebar'
 import VideoPanel from './components/VideoPanel'
 import SopPanel from './components/SopPanel'
 import KeyframePanel from './components/KeyframePanel'
 import ImportPanel from './components/ImportPanel'
 import StagePanel from './components/StagePanel'
+import AnnotationPanel from './components/AnnotationPanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -21,6 +24,12 @@ export default function App() {
   const [state, setState] = useState<AppState>(() => loadState())
   const [videoStatus, setVideoStatus] = useState({ selected: false, ready: false })
   const [importFeedback, setImportFeedback] = useState<string | null>(null)
+  const [selectedKeyframeId, setSelectedKeyframeId] = useState<string | null>(null)
+  const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null)
+  const [currentLabel, setCurrentLabel] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [exportResult, setExportResult] = useState<ExportResult | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -34,6 +43,15 @@ export default function App() {
     : { sops: [], keyframes: [] }
 
   const stageViews = activeProject ? deriveStageViews(activeData) : []
+
+  const projectClasses = activeData.classes ?? []
+  const historyClasses = state.classHistory ?? []
+  const importLabels = activeData.import?.labels ?? []
+  const availableClasses = Array.from(
+    new Set([...importLabels, ...projectClasses, ...historyClasses]),
+  )
+  const selectedKeyframe =
+    activeData.keyframes.find((k) => k.id === selectedKeyframeId) ?? null
 
   const patchProjectData = useCallback(
     (projectId: string, patch: (d: ProjectData) => ProjectData) => {
@@ -146,10 +164,13 @@ export default function App() {
     const video = videoRef.current
     if (!activeProject || !video || !videoStatus.ready) return
     const time = video.currentTime
+    const id = createId()
     patchProjectData(activeProject.id, (d) => ({
       ...d,
-      keyframes: [...d.keyframes, { id: createId(), time, sopStepId: null }],
+      keyframes: [...d.keyframes, { id, time, sopStepId: null }],
     }))
+    setSelectedKeyframeId(id)
+    setSelectedBoxId(null)
   }, [activeProject, videoStatus.ready, patchProjectData])
 
   const jumpToTime = useCallback((time: number) => {
@@ -186,6 +207,8 @@ export default function App() {
         ...d,
         keyframes: d.keyframes.filter((k) => k.id !== keyframeId),
       }))
+      setSelectedKeyframeId((prev) => (prev === keyframeId ? null : prev))
+      setSelectedBoxId(null)
     },
     [patchProjectData],
   )
@@ -201,6 +224,160 @@ export default function App() {
     },
     [patchProjectData],
   )
+
+  // ---------- 画框与导出 ----------
+  const selectKeyframe = useCallback((id: string) => {
+    setSelectedKeyframeId(id)
+    setSelectedBoxId(null)
+  }, [])
+
+  const selectBox = useCallback((id: string | null) => {
+    setSelectedBoxId(id)
+  }, [])
+
+  const ensureClass = useCallback(
+    (name: string) => {
+      if (!activeProject || !name) return
+      setState((prev) => {
+        const pd = prev.projectData[activeProject.id] ?? { sops: [], keyframes: [] }
+        const classes = pd.classes ?? []
+        const history = prev.classHistory ?? []
+        const nextClasses = classes.includes(name) ? classes : [...classes, name]
+        const nextHistory = history.includes(name) ? history : [...history, name]
+        if (nextClasses === classes && nextHistory === history) return prev
+        return {
+          ...prev,
+          classHistory: nextHistory,
+          projectData: {
+            ...prev.projectData,
+            [activeProject.id]: { ...pd, classes: nextClasses },
+          },
+        }
+      })
+    },
+    [activeProject],
+  )
+
+  const addBox = useCallback(
+    (rect: { x: number; y: number; w: number; h: number }) => {
+      if (!activeProject || !selectedKeyframeId) return
+      const box: Box = { id: createId(), label: currentLabel, ...rect }
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        keyframes: d.keyframes.map((k) =>
+          k.id === selectedKeyframeId
+            ? { ...k, boxes: [...(k.boxes ?? []), box] }
+            : k,
+        ),
+      }))
+      if (currentLabel) ensureClass(currentLabel)
+    },
+    [activeProject, selectedKeyframeId, currentLabel, patchProjectData, ensureClass],
+  )
+
+  const changeBoxLabel = useCallback(
+    (boxId: string, label: string) => {
+      if (!activeProject || !selectedKeyframeId) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        keyframes: d.keyframes.map((k) =>
+          k.id === selectedKeyframeId
+            ? {
+                ...k,
+                boxes: (k.boxes ?? []).map((b) =>
+                  b.id === boxId ? { ...b, label } : b,
+                ),
+              }
+            : k,
+        ),
+      }))
+      if (label) ensureClass(label)
+    },
+    [activeProject, selectedKeyframeId, patchProjectData, ensureClass],
+  )
+
+  const deleteBox = useCallback(
+    (boxId: string) => {
+      if (!activeProject || !selectedKeyframeId) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        keyframes: d.keyframes.map((k) =>
+          k.id === selectedKeyframeId
+            ? { ...k, boxes: (k.boxes ?? []).filter((b) => b.id !== boxId) }
+            : k,
+        ),
+      }))
+      setSelectedBoxId((prev) => (prev === boxId ? null : prev))
+    },
+    [activeProject, selectedKeyframeId, patchProjectData],
+  )
+
+  const createClass = useCallback(
+    (name: string) => {
+      const n = name.trim()
+      if (n) ensureClass(n)
+    },
+    [ensureClass],
+  )
+
+  const renameClass = useCallback(
+    (oldName: string, newName: string) => {
+      if (!activeProject) return
+      const n = newName.trim()
+      if (!n || n === oldName) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        classes: (d.classes ?? []).map((c) => (c === oldName ? n : c)),
+      }))
+    },
+    [activeProject, patchProjectData],
+  )
+
+  const deleteClass = useCallback(
+    (name: string) => {
+      if (!activeProject) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        classes: (d.classes ?? []).filter((c) => c !== name),
+      }))
+    },
+    [activeProject, patchProjectData],
+  )
+
+  const handleExport = useCallback(
+    async (mode: 'directory' | 'zip') => {
+      const video = videoRef.current
+      if (!activeProject || !video || !videoStatus.ready) return
+      setExporting(true)
+      setExportError(null)
+      setExportResult(null)
+      try {
+        const plan = planExport(activeData.keyframes)
+        const result = await exportAnnotations(mode, video, plan, activeData.keyframes)
+        setExportResult(result)
+      } catch (e) {
+        setExportError(`导出失败：${(e as Error)?.message ?? '未知错误'}`)
+      } finally {
+        setExporting(false)
+      }
+    },
+    [activeProject, activeData.keyframes, videoStatus.ready],
+  )
+
+  // 切换项目时重置标注与导出状态
+  useEffect(() => {
+    setSelectedKeyframeId(null)
+    setSelectedBoxId(null)
+    setExportResult(null)
+    setExportError(null)
+  }, [state.activeProjectId])
+
+  // 当前类别为空时默认取第一个可用类别
+  useEffect(() => {
+    if (!currentLabel && availableClasses.length > 0) {
+      setCurrentLabel(availableClasses[0])
+    }
+  }, [availableClasses, currentLabel])
 
   // ---------- 项目导入与四阶段 ----------
   const setProjectStation = useCallback((projectId: string, station: string) => {
@@ -305,6 +482,42 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [markCurrentFrame])
 
+  // 画框快捷键：方向键步进、空格播放/暂停、Delete 删除选中框
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (!videoStatus.ready) return
+      const video = videoRef.current
+      if (!video) return
+      const FRAME = 1 / 30
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        video.currentTime = Math.max(0, video.currentTime - FRAME)
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        video.currentTime = Math.min(video.duration || 0, video.currentTime + FRAME)
+      } else if (e.key === ' ') {
+        e.preventDefault()
+        if (video.paused) void video.play()
+        else video.pause()
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBoxId) {
+        e.preventDefault()
+        deleteBox(selectedBoxId)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [videoStatus.ready, selectedBoxId, deleteBox])
+
   return (
     <div className="app">
       <Sidebar
@@ -341,7 +554,35 @@ export default function App() {
               onConfirm={confirmStage}
               onNoteChange={updateStageNote}
             />
-            <VideoPanel videoRef={videoRef} onStatusChange={setVideoStatus} />
+            <VideoPanel
+              videoRef={videoRef}
+              onStatusChange={setVideoStatus}
+              boxes={selectedKeyframe?.boxes ?? []}
+              selectedBoxId={selectedBoxId}
+              onSelectBox={selectBox}
+              onAddBox={addBox}
+            />
+            <AnnotationPanel
+              classes={projectClasses}
+              availableClasses={availableClasses}
+              selectedKeyframe={selectedKeyframe}
+              selectedBoxId={selectedBoxId}
+              currentLabel={currentLabel}
+              videoReady={videoStatus.ready}
+              hasKeyframes={activeData.keyframes.length > 0}
+              exporting={exporting}
+              exportResult={exportResult}
+              exportError={exportError}
+              onCurrentLabelChange={setCurrentLabel}
+              onCreateClass={createClass}
+              onRenameClass={renameClass}
+              onDeleteClass={deleteClass}
+              onSelectBox={selectBox}
+              onChangeBoxLabel={changeBoxLabel}
+              onDeleteBox={deleteBox}
+              onJump={jumpToTime}
+              onExport={handleExport}
+            />
             <SopPanel
               sops={activeData.sops}
               projectLabel={projectLabel(activeProject)}
@@ -357,6 +598,7 @@ export default function App() {
               keyframes={activeData.keyframes}
               sops={activeData.sops}
               videoReady={videoStatus.ready}
+              selectedKeyframeId={selectedKeyframeId}
               onMarkCurrentFrame={markCurrentFrame}
               onJump={jumpToTime}
               onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
@@ -365,6 +607,7 @@ export default function App() {
               onAssociate={(id, sopStepId) =>
                 associateKeyframe(activeProject.id, id, sopStepId)
               }
+              onSelectKeyframe={selectKeyframe}
             />
           </>
         ) : (
