@@ -954,7 +954,207 @@ body {
   flex: 0 0 auto;
 }
 
-/* ---------- 全量 YOLO ---------- */
+/* ---------- 图片标注编辑器 ---------- */
+.editor-layout {
+  display: flex;
+  gap: 12px;
+  min-height: 520px;
+  outline: none;
+}
+
+.editor-sidebar {
+  flex: 0 0 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px;
+  overflow-y: auto;
+  max-height: 560px;
+}
+
+.editor-sidebar-head select {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.editor-img-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-img-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.editor-img-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+.editor-img-item img {
+  width: 100%;
+  height: 90px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #000;
+}
+
+.editor-img-name {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.editor-pos {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.editor-canvas-wrap {
+  position: relative;
+  height: 480px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #20242b;
+}
+
+.editor-canvas {
+  display: block;
+  cursor: crosshair;
+}
+
+.editor-boxbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-export {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- 类别弹窗 ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 24, 40, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal {
+  width: 320px;
+  max-height: 70vh;
+  background: var(--panel-bg);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 30px rgba(16, 24, 40, 0.2);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 8px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.modal-search {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.modal-search:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  max-height: 320px;
+}
+
+.modal-item {
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.modal-item:hover {
+  background: var(--accent-weak);
+}
+
+.modal-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+.modal-item.create {
+  color: var(--accent);
+  border: 1px dashed var(--accent);
+}
+
+.modal-empty {
+  text-align: center;
+  padding: 12px;
+}
+
+.modal-hint {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---------- 第一轮 AI 标注 ---------- */
 .ai-settings {
   display: flex;
   align-items: center;
@@ -970,8 +1170,18 @@ body {
   min-width: 0;
 }
 
-.ai-settings input[type='number'] {
-  width: 70px;
+.ai-settings input:first-child {
+  width: 220px;
+}
+
+.ai-settings input[type='password'] {
+  width: 240px;
+}
+
+.task-snapshot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .ai-plan-table,
@@ -1007,4 +1217,15 @@ body {
 
 .ai-cand-table td {
   font-variant-numeric: tabular-nums;
+}
+
+.ai-cand-table tr.has-result td:last-child {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+
+/* ---------- 全量 YOLO ---------- */
+.ai-settings input[type='number'] {
+  width: 70px;
 }
