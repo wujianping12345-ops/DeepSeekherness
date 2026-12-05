@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Keyframe } from '../types'
 import {
   parseClassesTxt,
@@ -18,8 +18,16 @@ interface Props {
 const MOCK_IMG_W = 640
 const MOCK_IMG_H = 360
 
+function formatBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(2)} MB`
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${n} B`
+}
+
 export default function YoloPanel(props: Props) {
   const [modelFile, setModelFile] = useState('best.pt')
+  const [modelFileInfo, setModelFileInfo] = useState<{ name: string; size: number } | null>(null)
+  const modelFileInputRef = useRef<HTMLInputElement | null>(null)
   const [classesTxt, setClassesTxt] = useState(props.classes.join('\n'))
   const [scanStep, setScanStep] = useState(5)
   const [confidence, setConfidence] = useState(0.5)
@@ -43,6 +51,19 @@ export default function YoloPanel(props: Props) {
   const setTarget = useCallback((className: string, value: number) => {
     setPlan((ps) => ps.map((p) => (p.className === className ? { ...p, target: Math.max(0, Math.floor(value) || 0) } : p)))
   }, [])
+
+  const handleModelFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!/\.(pt|onnx)$/i.test(file.name)) {
+      setMsg(`不支持的文件类型「${file.name}」，请选择 best.pt 或 *.onnx 模型文件。`)
+      return
+    }
+    setModelFile(file.name)
+    setModelFileInfo({ name: file.name, size: file.size })
+    setMsg(null)
+  }
 
   const startDetection = () => {
     if (trainClasses.length === 0) { setMsg('请先在类别 TXT 中填写训练类别（每行一个）。'); return }
@@ -105,6 +126,19 @@ export default function YoloPanel(props: Props) {
           <div className="annot-block-title">本机模型与类别</div>
           <div className="ai-settings">
             <input value={modelFile} onChange={(e) => setModelFile(e.target.value)} placeholder="best.pt 或 *.onnx（文件名）" />
+            <button className="btn" onClick={() => modelFileInputRef.current?.click()}>
+              {modelFileInfo ? '重新导入模型' : '导入模型文件'}
+            </button>
+            <input
+              ref={modelFileInputRef}
+              type="file"
+              accept=".pt,.onnx"
+              hidden
+              onChange={handleModelFileChange}
+            />
+            {modelFileInfo && (
+              <span className="hint">已导入：{modelFileInfo.name}（{formatBytes(modelFileInfo.size)}）</span>
+            )}
             <span className="hint">类别 TXT（每行一个，按 ID）</span>
           </div>
           <textarea
