@@ -1153,3 +1153,73 @@ body {
   color: var(--muted);
   text-align: center;
 }
+
+/* ---------- 第一轮 AI 标注 ---------- */
+.ai-settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-settings input {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.ai-settings input:first-child {
+  width: 220px;
+}
+
+.ai-settings input[type='password'] {
+  width: 240px;
+}
+
+.task-snapshot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-plan-table,
+.ai-cand-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ai-plan-table th,
+.ai-plan-table td,
+.ai-cand-table th,
+.ai-cand-table td {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.ai-plan-table th,
+.ai-cand-table th {
+  background: #fafbfc;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ai-plan-table input {
+  width: 70px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.ai-cand-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-cand-table tr.has-result td:last-child {
+  color: var(--accent);
+  font-weight: 600;
+}

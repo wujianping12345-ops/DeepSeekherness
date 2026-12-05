@@ -14,6 +14,7 @@ import ImportPanel from './components/ImportPanel'
 import StagePanel from './components/StagePanel'
 import AnnotationPanel from './components/AnnotationPanel'
 import ImageEditorPanel from './components/ImageEditorPanel'
+import AiPanel from './components/AiPanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -681,6 +682,15 @@ export default function App() {
               onSaveImage={saveImageBoxes}
               onCreateClass={createClass}
               onLoadImages={loadEditorImages}
+            />
+            <AiPanel
+              station={activeProject.station}
+              sku={activeProject.sku}
+              sops={activeData.sops}
+              keyframes={activeData.keyframes}
+              images={activeData.import?.images ?? []}
+              classes={availableClasses}
+              imageUrls={imageUrls}
             />
             <SopPanel
               sops={activeData.sops}
