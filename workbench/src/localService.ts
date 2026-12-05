@@ -75,3 +75,27 @@ export function moveRemoved(paths: string[]): Promise<{ ok: boolean; results: Sa
 export function openLabelImg(dir = ''): Promise<{ ok: boolean; launched: boolean; cmd: string; dir: string; error: string | null }> {
   return request('/api/open-labelimg', 'POST', { dir })
 }
+
+export interface YoloInferParams {
+  video: string
+  model?: string
+  classes: string[]
+  scanStep: number
+  confidence: number
+  nmsIoU: number
+  targets: { className: string; target: number }[]
+  exampleTimes: number[]
+}
+
+export interface YoloInferResult {
+  ok: boolean
+  frames: { frameIndex: number; time: number; filename: string; detections: { className: string; confidence: number }[] }[]
+  progress: { className: string; target: number; got: number }[]
+  totalDetections: number
+  writtenFiles: string[]
+  model: string
+}
+
+export function yoloInfer(params: YoloInferParams): Promise<YoloInferResult> {
+  return request<YoloInferResult>('/api/yolo/infer', 'POST', params)
+}
