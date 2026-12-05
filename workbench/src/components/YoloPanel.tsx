@@ -9,6 +9,8 @@ import {
 import type { ClassPlan, ProgressEntry, YoloFrame } from '../yoloAnnotate'
 import { buildVocXml } from '../export'
 import type { Box } from '../types'
+import { yoloInfer } from '../localService'
+import type { YoloInferResult } from '../localService'
 
 interface Props {
   keyframes: Keyframe[]
@@ -30,6 +32,8 @@ export default function YoloPanel(props: Props) {
   const [totalDetections, setTotalDetections] = useState(0)
   const [msg, setMsg] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [videoPath, setVideoPath] = useState('')
+  const [localResult, setLocalResult] = useState<YoloInferResult | null>(null)
 
   const trainClasses = useMemo(() => parseClassesTxt(classesTxt), [classesTxt])
 
@@ -54,6 +58,31 @@ export default function YoloPanel(props: Props) {
     setProgress(res.progress)
     setTotalDetections(res.totalDetections)
     setMsg(`全量 YOLO 检测完成（模拟）：${res.frames.length} 帧、${res.totalDetections} 个检测框。`)
+  }
+
+  const runLocalInfer = async () => {
+    const vp = videoPath.trim()
+    if (!vp) { setMsg('请输入本机视频路径（绝对路径或授权目录内相对路径）。'); return }
+    if (trainClasses.length === 0) { setMsg('请先在类别 TXT 中填写训练类别。'); return }
+    setMsg('本机真实推理中（测试替身检测 + ffmpeg 抽帧）…')
+    setLocalResult(null)
+    try {
+      const targets = plan.filter((p) => p.target > 0).map((p) => ({ className: p.className, target: p.target }))
+      const res = await yoloInfer({
+        video: vp,
+        model: modelFile,
+        classes: trainClasses,
+        scanStep,
+        confidence,
+        nmsIoU,
+        targets,
+        exampleTimes: props.keyframes.map((k) => k.time),
+      })
+      setLocalResult(res)
+      setMsg(`本机真实推理完成：${res.frames.length} 帧、${res.totalDetections} 个检测框，写入 ${res.writtenFiles.length} 个文件。`)
+    } catch (e) {
+      setMsg(`本机推理失败：${(e as Error).message}`)
+    }
   }
 
   const toggleFrame = (id: string) => {
@@ -154,6 +183,22 @@ export default function YoloPanel(props: Props) {
           <div className="export-actions">
             <button className="btn primary" onClick={startDetection}>开始全量检测</button>
           </div>
+        </div>
+
+        <div className="annot-block">
+          <div className="annot-block-title">本机真实推理（本机服务：ffmpeg 抽帧 + 测试替身检测）</div>
+          <div className="ai-settings">
+            <input value={videoPath} onChange={(e) => setVideoPath(e.target.value)} placeholder="本机视频路径（授权目录内）" style={{ width: '320px' }} />
+            <button className="btn" onClick={() => void runLocalInfer()}>本机真实推理</button>
+          </div>
+          {localResult && (
+            <div className="import-block">
+              <p className="hint">模型 {localResult.model}：共 {localResult.frames.length} 帧、{localResult.totalDetections} 个检测框，写入 {localResult.writtenFiles.length} 个文件（example/jpg 与 example/xml）。</p>
+              <ul className="doc-list" style={{ maxHeight: '140px', overflowY: 'auto' }}>
+                {localResult.writtenFiles.map((f) => <li key={f} className="doc-item"><span className="doc-name">{f}</span></li>)}
+              </ul>
+            </div>
+          )}
         </div>
 
         {progress && (
