@@ -99,3 +99,26 @@ export interface YoloInferResult {
 export function yoloInfer(params: YoloInferParams): Promise<YoloInferResult> {
   return request<YoloInferResult>('/api/yolo/infer', 'POST', params)
 }
+
+export interface DeepSeekRunParams {
+  video: string
+  model?: string
+  baseUrl?: string
+  classes: string[]
+  exampleTimes: number[]
+  count: number
+}
+
+export interface DeepSeekRunResult {
+  ok: boolean
+  candidates: { index: number; time: number; filename: string; resultClass: string }[]
+  progress: { className: string; count: number }[]
+  total: number
+  model: string
+  baseUrl: string
+  stub: boolean
+}
+
+export function deepseekRun(params: DeepSeekRunParams): Promise<DeepSeekRunResult> {
+  return request<DeepSeekRunResult>('/api/deepseek/run', 'POST', params)
+}

@@ -10,6 +10,8 @@ import {
 } from '../aiAnnotate'
 import type { AiTaskSnapshot, Candidate, ClassPlan, ProgressEntry } from '../aiAnnotate'
 import { loadImageSize, buildVocXml } from '../export'
+import { deepseekRun } from '../localService'
+import type { DeepSeekRunResult } from '../localService'
 
 interface Props {
   station: string
@@ -33,6 +35,8 @@ export default function AiPanel(props: Props) {
   const [calls, setCalls] = useState(0)
   const [msg, setMsg] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [videoPath, setVideoPath] = useState('')
+  const [dsResult, setDsResult] = useState<DeepSeekRunResult | null>(null)
 
   const stats = useMemo(() => classStats(props.images), [props.images])
 
@@ -68,6 +72,27 @@ export default function AiPanel(props: Props) {
     setCalls(res.calls)
     setMsg(`第一轮标注完成：${res.candidates.length} 个候选，模型调用 ${res.calls} 次（含异常重试），模拟数据未发起真实付费调用。`)
   }, [planValid, plan, props.keyframes, props.images, props.sops, props.classes])
+
+  const runLocalDs = async () => {
+    const vp = videoPath.trim()
+    if (!vp) { setMsg('请输入本机视频路径（授权目录内）。'); return }
+    setMsg('本机候选抽取 + 桩调用中（ffmpeg 抽帧 + 桩服务，不发送真实图片、不进行真实付费调用）…')
+    setDsResult(null)
+    try {
+      const res = await deepseekRun({
+        video: vp,
+        model,
+        baseUrl,
+        classes: props.classes,
+        exampleTimes: props.keyframes.map((k) => k.time),
+        count: 10,
+      })
+      setDsResult(res)
+      setMsg(`本机候选完成：${res.total} 个候选（桩调用，未发起真实请求）。`)
+    } catch (e) {
+      setMsg(`本机候选失败：${(e as Error).message}`)
+    }
+  }
 
   const toggleCandidate = (id: string) => {
     setCandidates((cs) => cs.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c)))
@@ -196,6 +221,27 @@ export default function AiPanel(props: Props) {
           <div className="export-actions">
             <button className="btn primary" onClick={startAnnotation}>开始第一轮标注</button>
           </div>
+        </div>
+
+        <div className="annot-block">
+          <div className="annot-block-title">本机真实候选与调用（ffmpeg 抽帧 + 桩服务，不发送真实图片、不进行真实付费调用）</div>
+          <div className="ai-settings">
+            <input value={videoPath} onChange={(e) => setVideoPath(e.target.value)} placeholder="本机视频路径（授权目录内）" style={{ width: '320px' }} />
+            <button className="btn" onClick={() => void runLocalDs()}>本机候选抽取 + 桩调用</button>
+          </div>
+          {dsResult && (
+            <div className="import-block">
+              <p className="hint">模型 {dsResult.model}（桩）：共 {dsResult.total} 个候选；默认仅在用户发起时请求外部 API。</p>
+              <ul className="doc-list" style={{ maxHeight: '140px', overflowY: 'auto' }}>
+                {dsResult.candidates.slice(0, 20).map((c) => (
+                  <li key={c.index} className="doc-item">
+                    <span className="doc-name">{c.filename}</span>
+                    <span className="doc-kind">{c.resultClass}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         {progress && (
