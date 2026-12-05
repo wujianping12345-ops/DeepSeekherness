@@ -17,6 +17,7 @@ import ImageEditorPanel from './components/ImageEditorPanel'
 import AiPanel from './components/AiPanel'
 import YoloPanel from './components/YoloPanel'
 import DeliveryPanel from './components/DeliveryPanel'
+import LocalServicePanel from './components/LocalServicePanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -706,6 +707,11 @@ export default function App() {
               classes={availableClasses}
               docs={activeData.import?.docs ?? []}
               labelsSource={activeData.import?.labelsSource ?? null}
+            />
+            <LocalServicePanel
+              images={activeData.import?.images ?? []}
+              classes={availableClasses}
+              imageUrls={imageUrls}
             />
             <SopPanel
               sops={activeData.sops}
