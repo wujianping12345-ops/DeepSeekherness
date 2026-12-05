@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Box, ImportedImage, SopStep } from '../types'
 import { buildClassOptions } from '../imageEdit'
-import { buildVocXml, buildYoloTxt, buildLabelsText, loadImageSize } from '../export'
+import { buildVocXml, buildYoloTxt, buildYoloClasses, buildLabelsText, loadImageSize } from '../export'
 import ImageEditorCanvas from './ImageEditorCanvas'
 import type { EditorCanvasHandle } from './ImageEditorCanvas'
 import ClassModal from './ClassModal'
@@ -206,11 +206,18 @@ export default function ImageEditorPanel(props: Props) {
   }, [images, filterClass])
 
   // 导出
+  const allBoxes = useMemo(() => images.flatMap((img) => img.boxes ?? []), [images])
+
   const exportCurrentVoc = async () => {
-    if (!current || !currentUrl) return
+    if (!current) return
+    if (!currentUrl) {
+      setExportMsg('原图尚未恢复，请先重新加载图片（可连同同名 VOC XML 一起选择）。')
+      return
+    }
     try {
       const size = await loadImageSize(currentUrl)
       downloadFile(current.name.replace(/\.(jpg|jpeg|png)$/i, '.xml'), buildVocXml(current.name, boxes, size.w, size.h), 'application/xml')
+      setExportMsg(`已导出单张 VOC：${current.name.replace(/\.(jpg|jpeg|png)$/i, '.xml')}（${boxes.length} 框）。`)
     } catch (e) {
       setExportMsg(`导出失败：${(e as Error).message}`)
     }
@@ -218,11 +225,12 @@ export default function ImageEditorPanel(props: Props) {
 
   const exportCurrentYolo = () => {
     if (!current) return
-    downloadFile(current.name.replace(/\.(jpg|jpeg|png)$/i, '.txt'), buildYoloTxt(boxes, classOptions))
+    const yoloClasses = buildYoloClasses(props.importLabels, boxes)
+    downloadFile(current.name.replace(/\.(jpg|jpeg|png)$/i, '.txt'), buildYoloTxt(boxes, yoloClasses))
   }
 
   const exportLabels = () => {
-    downloadFile('labels.txt', buildLabelsText(classOptions))
+    downloadFile('labels.txt', buildLabelsText(buildYoloClasses(props.importLabels, allBoxes)))
   }
 
   const exportBatchZip = async () => {
@@ -231,6 +239,7 @@ export default function ImageEditorPanel(props: Props) {
     try {
       const { default: JSZip } = await import('jszip')
       const zip = new JSZip()
+      const yoloClasses = buildYoloClasses(props.importLabels, allBoxes)
       let voc = 0
       let yolo = 0
       for (const img of images) {
@@ -240,12 +249,12 @@ export default function ImageEditorPanel(props: Props) {
         const size = await loadImageSize(url)
         const base = img.name.replace(/\.(jpg|jpeg|png)$/i, '')
         zip.file(`example/xml/${base}.xml`, buildVocXml(img.name, bs, size.w, size.h))
-        zip.file(`yolo/${base}.txt`, buildYoloTxt(bs, classOptions))
+        zip.file(`yolo/${base}.txt`, buildYoloTxt(bs, yoloClasses))
         voc++
         yolo++
       }
-      zip.file('labels.txt', buildLabelsText(classOptions))
-      zip.file('classes.txt', buildLabelsText(classOptions))
+      zip.file('labels.txt', buildLabelsText(yoloClasses))
+      zip.file('classes.txt', buildLabelsText(yoloClasses))
       const blob = await zip.generateAsync({ type: 'blob' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
