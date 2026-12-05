@@ -2,7 +2,33 @@ import type { Box, ImportedImage, Keyframe, SopStep } from './types'
 import { createId } from './storage'
 
 export const MAX_TOTAL = 100
-export const MAX_BATCHES = 2
+
+/** 每次运行（「开始第一轮标注」或单次「补抽」）的成本上限（元） */
+export const COST_CAP_CNY = 5
+
+/** 固定换算率（人民币 / 美元），仅用于估算成本上限 */
+const CNY_PER_USD = 7.2
+
+/**
+ * DeepSeek 官方定价（美元 / 1M tokens，峰值价，用于保守估算，保证不超过成本上限）。
+ * 参见 https://api-docs.deepseek.com/quick_start/pricing/
+ */
+interface ModelPrice {
+  inputPerM: number
+  outputPerM: number
+}
+
+const MODEL_PRICES: Record<string, ModelPrice> = {
+  // 视觉模型（支持图片输入）
+  'deepseek-flash': { inputPerM: 0.3, outputPerM: 1.2 },
+  'deepseek-v4-flash': { inputPerM: 0.3, outputPerM: 1.2 },
+  'deepseek-v4-flash-vision-exp': { inputPerM: 0.3, outputPerM: 1.2 },
+  // 文本/推理模型与旧模型名：按高价保守估算
+  'deepseek-v4-pro': { inputPerM: 1.32, outputPerM: 3.96 },
+  'deepseek-chat': { inputPerM: 1.32, outputPerM: 3.96 },
+  'deepseek-reasoner': { inputPerM: 1.32, outputPerM: 3.96 },
+}
+const FALLBACK_PRICE: ModelPrice = { inputPerM: 1.32, outputPerM: 3.96 }
 
 export interface AiTaskSnapshot {
   id: string
@@ -62,7 +88,7 @@ function mockMotion(t: number): number {
   return Math.round(x * 100) / 100
 }
 
-/** 候选抽取（模拟 FFprobe/FFmpeg 跨时间抽候选）：关键帧 + 图片，按局部人工框/SOP/运动排序 */
+/** 候选抽取：关键帧 + 图片，按局部人工框/SOP/运动排序 */
 export function extractCandidates(
   keyframes: Keyframe[],
   images: ImportedImage[],
@@ -128,44 +154,269 @@ export function filterNearDuplicates(cands: Candidate[], eps = 0.1): Candidate[]
   return out
 }
 
-/** 分批（最多 2 批并行，模拟） */
-export function splitBatches<T>(items: T[], maxBatches = MAX_BATCHES): T[][] {
-  if (items.length === 0) return []
-  const size = Math.ceil(items.length / maxBatches)
-  const out: T[][] = []
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
-  return out
-}
+/** 本次运行的成本跟踪器（每次运行 5 元上限） */
+export class CostTracker {
+  private spent = 0
+  readonly budgetCny: number
 
-/** 模拟模型返回（按候选编号）：failFirst 时返回异常格式以触发重试 */
-export function mockModelResponse(
-  cands: { frameIndex: number }[],
-  classes: string[],
-  failFirst: boolean,
-): string {
-  if (failFirst) return '异常格式（缺少编号）'
-  return cands.map((c) => `${c.frameIndex} ${classes[(c.frameIndex - 1) % classes.length]}`).join('\n')
-}
-
-/** 解析模型返回：编号 → 类别；格式异常返回 null */
-export function parseModelResponse(text: string): Record<number, string> | null {
-  const lines = text.trim().split('\n').filter(Boolean)
-  if (lines.length === 0) return null
-  const out: Record<number, string> = {}
-  for (const line of lines) {
-    const m = line.match(/^(\d+)\s+(\S+)$/)
-    if (!m) return null
-    out[Number(m[1])] = m[2]
+  constructor(budgetCny: number = COST_CAP_CNY) {
+    this.budgetCny = budgetCny
   }
-  return out
+
+  get spentCny(): number {
+    return this.spent
+  }
+
+  get remainingCny(): number {
+    return Math.max(0, this.budgetCny - this.spent)
+  }
+
+  get reachedCap(): boolean {
+    return this.spent >= this.budgetCny
+  }
+
+  /** 累计一次模型调用的成本（按峰值价保守估算） */
+  add(model: string, promptTokens: number, completionTokens: number): void {
+    const p = MODEL_PRICES[model] ?? FALLBACK_PRICE
+    const usd = (promptTokens * p.inputPerM + completionTokens * p.outputPerM) / 1e6
+    this.spent += usd * CNY_PER_USD
+  }
 }
 
-/** 执行标注（模拟）：分批调用、异常重试一次、达到目标提前结束、同帧可计入多类 */
-export function runAnnotation(
-  cands: Candidate[],
+interface ChatUsage {
+  promptTokens: number
+  completionTokens: number
+}
+
+/** 底层 Chat Completions 调用（OpenAI 兼容格式，支持图片输入） */
+async function chatCompletion(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+  messages: unknown[],
+  opts?: { maxTokens?: number; jsonMode?: boolean },
+): Promise<{ content: string; usage: ChatUsage }> {
+  const url = baseUrl.replace(/\/+$/, '') + '/chat/completions'
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    ...(opts?.maxTokens != null ? { max_tokens: opts.maxTokens } : {}),
+    ...(opts?.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+  }
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    })
+  } catch (e) {
+    throw new Error(`网络请求失败：${(e as Error).message}`)
+  }
+  if (!res.ok) {
+    let detail = ''
+    try {
+      detail = (await res.text()).slice(0, 300)
+    } catch {
+      /* ignore */
+    }
+    throw new Error(`DeepSeek 请求失败（HTTP ${res.status}）：${detail || '无更多信息'}`)
+  }
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string | unknown[] } }[]
+    usage?: { prompt_tokens?: number; completion_tokens?: number }
+  }
+  const raw = data.choices?.[0]?.message?.content ?? ''
+  const content = typeof raw === 'string' ? raw : JSON.stringify(raw)
+  const usage = data.usage ?? {}
+  return {
+    content,
+    usage: {
+      promptTokens: Number(usage.prompt_tokens) || 0,
+      completionTokens: Number(usage.completion_tokens) || 0,
+    },
+  }
+}
+
+/** 测试连接：发一次最小请求验证 Key/URL/模型 */
+export async function testDeepSeekConnection(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+): Promise<{ ok: boolean; message: string; spentCny: number }> {
+  const tracker = new CostTracker()
+  try {
+    const res = await chatCompletion(
+      baseUrl,
+      model,
+      apiKey,
+      [{ role: 'user', content: 'ping' }],
+      { maxTokens: 1 },
+    )
+    tracker.add(model, res.usage.promptTokens, res.usage.completionTokens)
+    return { ok: true, message: '连接成功', spentCny: tracker.spentCny }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message, spentCny: 0 }
+  }
+}
+
+/** 解析分类 JSON：{"class":"类别"} 或 {"class":null} */
+function parseClassJson(content: string): string | null {
+  try {
+    const m = content.match(/\{[\s\S]*\}/)
+    if (!m) return null
+    const obj = JSON.parse(m[0]) as { class?: unknown }
+    if (obj && typeof obj.class === 'string' && obj.class.trim()) return obj.class.trim()
+    return null
+  } catch {
+    return null
+  }
+}
+
+/** 把一张图片（object URL / 元素）缩放到 JPEG data URL，控制请求体积与成本 */
+function toJpegDataUrl(
+  source: HTMLImageElement | HTMLVideoElement,
+  maxDim = 1024,
+  quality = 0.85,
+): string {
+  let w = 0
+  let h = 0
+  if (source instanceof HTMLImageElement) {
+    w = source.naturalWidth
+    h = source.naturalHeight
+  } else {
+    w = source.videoWidth
+    h = source.videoHeight
+  }
+  if (w === 0 || h === 0) throw new Error('无法获取图像尺寸')
+  const scale = Math.min(1, maxDim / Math.max(w, h))
+  const cw = Math.max(1, Math.round(w * scale))
+  const ch = Math.max(1, Math.round(h * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = cw
+  canvas.height = ch
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('无法创建画布')
+  ctx.drawImage(source, 0, 0, cw, ch)
+  return canvas.toDataURL('image/jpeg', quality)
+}
+
+/** 通过 object URL 加载图片并转成 JPEG data URL */
+export async function imageUrlToJpegDataUrl(url: string, maxDim = 1024): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('图片加载失败'))
+    el.src = url
+  })
+  return toJpegDataUrl(img, maxDim)
+}
+
+/** 把视频定位到指定时间并抽取该帧为 JPEG data URL */
+export async function videoFrameToJpegDataUrl(
+  video: HTMLVideoElement,
+  time: number,
+  maxDim = 1024,
+): Promise<string> {
+  if (video.videoWidth === 0 || video.videoHeight === 0) throw new Error('视频未就绪')
+  const target = Math.max(0, Math.min(time, video.duration || time))
+  await new Promise<void>((resolve, reject) => {
+    let done = false
+    let timer = 0
+    const finish = (err?: Error) => {
+      if (done) return
+      done = true
+      window.clearTimeout(timer)
+      video.removeEventListener('seeked', onSeeked)
+      video.removeEventListener('error', onError)
+      if (err) reject(err)
+      else resolve()
+    }
+    const onSeeked = () => finish()
+    const onError = () => finish(new Error('视频定位失败'))
+    video.addEventListener('seeked', onSeeked)
+    video.addEventListener('error', onError)
+    timer = window.setTimeout(() => finish(), 3000)
+    if (Math.abs(video.currentTime - target) < 0.001) {
+      finish()
+      return
+    }
+    try {
+      video.currentTime = target
+    } catch (e) {
+      finish(e as Error)
+    }
+  })
+  return toJpegDataUrl(video, maxDim)
+}
+
+/** 单帧分类：把画面发给视觉模型，返回类别（不属于列表或失败返回 null） */
+async function classifyFrame(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+  dataUrl: string,
   classes: string[],
-  plan: ClassPlan[],
-): { candidates: Candidate[]; progress: Map<string, ProgressEntry>; calls: number } {
+  sops: string[],
+): Promise<{ cls: string | null; usage: ChatUsage }> {
+  const system =
+    '你是工业视频质检标注助手。根据画面内容判断该帧属于哪个 SOP 步骤类别。' +
+    '只输出 JSON：{"class":"<类别>"}；若都不匹配输出 {"class":null}。' +
+    '类别必须从给定列表中选，不得自造。'
+  const userText = [
+    `候选类别：${classes.length ? classes.join('、') : '（无）'}`,
+    `SOP 步骤：${sops.length ? sops.join('；') : '（无）'}`,
+    '请判断下面这张画面属于哪个类别，并只输出 JSON。',
+  ].join('\n')
+  const messages = [
+    { role: 'system', content: system },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: userText },
+        { type: 'image_url', image_url: { url: dataUrl } },
+      ],
+    },
+  ]
+  const res = await chatCompletion(baseUrl, model, apiKey, messages, {
+    jsonMode: true,
+    maxTokens: 128,
+  })
+  const cls = parseClassJson(res.content)
+  return { cls: cls && classes.includes(cls) ? cls : null, usage: res.usage }
+}
+
+export interface RunAnnotationOptions {
+  baseUrl: string
+  model: string
+  apiKey: string
+  classes: string[]
+  plan: ClassPlan[]
+  sops: string[]
+  /** 为候选获取 JPEG data URL（图片或视频帧），返回 null 表示无法获取画面 */
+  getFrame: (cand: Candidate) => Promise<string | null>
+  onProgress?: (info: { processed: number; total: number; spentCny: number }) => void
+}
+
+export interface RunAnnotationResult {
+  candidates: Candidate[]
+  progress: Map<string, ProgressEntry>
+  calls: number
+  spentCny: number
+  reachedCap: boolean
+  skippedNoFrame: number
+}
+
+/** 执行第一轮标注（真实调用）：逐候选调视觉模型，达到目标或成本上限即提前结束 */
+export async function runAnnotation(
+  cands: Candidate[],
+  opts: RunAnnotationOptions,
+): Promise<RunAnnotationResult> {
+  const { baseUrl, model, apiKey, classes, plan, sops, getFrame, onProgress } = opts
+  const tracker = new CostTracker()
   const target = new Map(plan.map((p) => [p.className, Math.max(0, p.target)]))
   const remaining = new Map(plan.map((p) => [p.className, Math.max(0, p.target)]))
   const got = new Map(classes.map((c) => [c, 0]))
@@ -173,31 +424,41 @@ export function runAnnotation(
 
   const result: Candidate[] = []
   let calls = 0
+  let skippedNoFrame = 0
 
-  for (const batch of splitBatches(cands)) {
-    if (activeClasses.every((c) => (remaining.get(c) ?? 0) <= 0)) break // 达到目标提前结束
+  for (let i = 0; i < cands.length; i++) {
+    const c = cands[i]
+    if (activeClasses.every((k) => (remaining.get(k) ?? 0) <= 0)) break
+    if (tracker.reachedCap) break
 
-    let parsed: Record<number, string> | null = null
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let cls: string | null = null
+    let frame: string | null = null
+    try {
+      frame = await getFrame(c)
+    } catch {
+      frame = null
+    }
+
+    if (frame) {
+      // 调用失败（如 401 / 网络错误）直接抛出，由调用方展示错误并中止，避免逐候选空跑
+      const res = await classifyFrame(baseUrl, model, apiKey, frame, classes, sops)
       calls++
-      const failFirst = attempt === 0 && batch.length > 0 && batch[0].frameIndex % 3 === 0
-      const text = mockModelResponse(batch, classes, failFirst)
-      parsed = parseModelResponse(text)
-      if (parsed) break
+      tracker.add(model, res.usage.promptTokens, res.usage.completionTokens)
+      cls = res.cls
+    } else {
+      skippedNoFrame++
     }
 
-    for (const c of batch) {
-      const cls = parsed?.[c.frameIndex] ?? null
-      const entry: Candidate = { ...c, resultClass: cls }
-      if (cls && remaining.has(cls)) {
-        const r = remaining.get(cls) ?? 0
-        if (r > 0) {
-          remaining.set(cls, r - 1)
-          got.set(cls, (got.get(cls) ?? 0) + 1)
-        }
+    const entry: Candidate = { ...c, resultClass: cls }
+    if (cls && remaining.has(cls)) {
+      const r = remaining.get(cls) ?? 0
+      if (r > 0) {
+        remaining.set(cls, r - 1)
+        got.set(cls, (got.get(cls) ?? 0) + 1)
       }
-      result.push(entry)
     }
+    result.push(entry)
+    onProgress?.({ processed: i + 1, total: cands.length, spentCny: tracker.spentCny })
   }
 
   const progress = new Map<string, ProgressEntry>()
@@ -205,7 +466,14 @@ export function runAnnotation(
     progress.set(c, { target: target.get(c) ?? 0, got: got.get(c) ?? 0 })
   }
 
-  return { candidates: result, progress, calls }
+  return {
+    candidates: result,
+    progress,
+    calls,
+    spentCny: tracker.spentCny,
+    reachedCap: tracker.reachedCap,
+    skippedNoFrame,
+  }
 }
 
 /** 构建交付列表 */

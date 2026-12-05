@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { RefObject } from 'react'
 import type { ImportedImage, Keyframe, SopStep } from '../types'
 import {
   classStats,
@@ -7,6 +8,10 @@ import {
   filterNearDuplicates,
   runAnnotation,
   buildTaskSnapshot,
+  testDeepSeekConnection,
+  imageUrlToJpegDataUrl,
+  videoFrameToJpegDataUrl,
+  COST_CAP_CNY,
 } from '../aiAnnotate'
 import type { AiTaskSnapshot, Candidate, ClassPlan, ProgressEntry } from '../aiAnnotate'
 import { loadImageSize, buildVocXml } from '../export'
@@ -19,18 +24,23 @@ interface Props {
   images: ImportedImage[]
   classes: string[]
   imageUrls: Record<string, string>
+  videoRef: RefObject<HTMLVideoElement>
 }
 
 export default function AiPanel(props: Props) {
-  const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com/v1')
-  const [model, setModel] = useState('deepseek-chat')
+  const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com')
+  const [model, setModel] = useState('deepseek-flash')
   const [apiKey, setApiKey] = useState('')
   const [testStatus, setTestStatus] = useState<string | null>(null)
+  const [testing, setTesting] = useState(false)
   const [task, setTask] = useState<AiTaskSnapshot | null>(null)
   const [plan, setPlan] = useState<ClassPlan[]>([])
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [progress, setProgress] = useState<Map<string, ProgressEntry> | null>(null)
   const [calls, setCalls] = useState(0)
+  const [spentCny, setSpentCny] = useState(0)
+  const [running, setRunning] = useState(false)
+  const [runInfo, setRunInfo] = useState<{ processed: number; total: number; spentCny: number } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
 
@@ -47,9 +57,39 @@ export default function AiPanel(props: Props) {
     setPlan((ps) => ps.map((p) => (p.className === className ? { ...p, target: Math.max(0, Math.floor(value) || 0) } : p)))
   }, [])
 
-  const testConnection = () => {
+  const getFrame = useCallback(
+    async (cand: Candidate): Promise<string | null> => {
+      if (cand.source === '图片' && cand.imageId) {
+        const url = props.imageUrls[cand.imageId]
+        if (!url) return null
+        try {
+          return await imageUrlToJpegDataUrl(url)
+        } catch {
+          return null
+        }
+      }
+      if (cand.source === '关键帧' && cand.time != null && props.videoRef.current) {
+        try {
+          return await videoFrameToJpegDataUrl(props.videoRef.current, cand.time)
+        } catch {
+          return null
+        }
+      }
+      return null
+    },
+    [props.imageUrls, props.videoRef],
+  )
+
+  const testConnection = async () => {
+    if (!apiKey.trim()) {
+      setTestStatus('请先填写 API Key。')
+      return
+    }
+    setTesting(true)
     setTestStatus('测试中…')
-    setTimeout(() => setTestStatus('连接成功（模拟，未发起真实请求）'), 400)
+    const res = await testDeepSeekConnection(baseUrl, model, apiKey.trim())
+    setTesting(false)
+    setTestStatus(res.ok ? `连接成功（约 ¥${res.spentCny.toFixed(4)}）` : `连接失败：${res.message}`)
   }
 
   const copyTask = () => {
@@ -57,34 +97,86 @@ export default function AiPanel(props: Props) {
     setMsg('已复制人工审核任务快照（含 SOP、关键帧、备注、示范与交付列表）。')
   }
 
-  const startAnnotation = useCallback(() => {
+  const startAnnotation = async () => {
     if (planValid.error) { setMsg(planValid.error); return }
     if (planValid.total === 0) { setMsg('请先为至少一个类别设置目标数量（0 为跳过）。'); return }
+    if (!apiKey.trim()) { setMsg('请先填写 API Key（仅当前会话）。'); return }
+
     const cands = extractCandidates(props.keyframes, props.images, props.sops)
     const filtered = filterNearDuplicates(cands)
-    const res = runAnnotation(filtered, props.classes, plan)
-    setCandidates(res.candidates)
-    setProgress(res.progress)
-    setCalls(res.calls)
-    setMsg(`第一轮标注完成：${res.candidates.length} 个候选，模型调用 ${res.calls} 次（含异常重试），模拟数据未发起真实付费调用。`)
-  }, [planValid, plan, props.keyframes, props.images, props.sops, props.classes])
+    const sops = props.sops.filter((s) => s.text.trim()).map((s) => s.text.trim())
+
+    setRunning(true)
+    setMsg(null)
+    setRunInfo({ processed: 0, total: filtered.length, spentCny: 0 })
+    try {
+      const res = await runAnnotation(filtered, {
+        baseUrl,
+        model,
+        apiKey: apiKey.trim(),
+        classes: props.classes,
+        plan,
+        sops,
+        getFrame,
+        onProgress: (info) => setRunInfo(info),
+      })
+      setCandidates(res.candidates)
+      setProgress(res.progress)
+      setCalls(res.calls)
+      setSpentCny(res.spentCny)
+      const parts = [`第一轮标注完成：${res.candidates.length} 个候选，模型调用 ${res.calls} 次，成本 ¥${res.spentCny.toFixed(2)}。`]
+      if (res.reachedCap) parts.push(`已达成本上限 ¥${COST_CAP_CNY}，提前停止。`)
+      if (res.skippedNoFrame > 0) parts.push(`${res.skippedNoFrame} 个候选因无可用画面（未选择视频/图片）跳过。`)
+      setMsg(parts.join(' '))
+    } catch (e) {
+      setMsg(`标注失败：${(e as Error).message}`)
+    } finally {
+      setRunning(false)
+      setRunInfo(null)
+    }
+  }
 
   const toggleCandidate = (id: string) => {
     setCandidates((cs) => cs.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c)))
   }
 
-  const resampleClass = (className: string) => {
-    // 单类补抽：仅针对该类别重新执行一轮（追加候选）
+  const resampleClass = async (className: string) => {
+    if (!apiKey.trim()) { setMsg('请先填写 API Key（仅当前会话）。'); return }
     const cands = extractCandidates(props.keyframes, props.images, props.sops)
     const filtered = filterNearDuplicates(cands)
     const singlePlan: ClassPlan[] = props.classes.map((c) => ({ className: c, target: c === className ? 5 : 0 }))
-    const res = runAnnotation(filtered, props.classes, singlePlan)
-    setCandidates((cs) => {
-      const ids = new Set(cs.map((c) => c.id))
-      const added = res.candidates.filter((c) => !ids.has(c.id))
-      return [...cs, ...added]
-    })
-    setMsg(`已对「${className}」执行单类补抽（目标 +5）。`)
+    const sops = props.sops.filter((s) => s.text.trim()).map((s) => s.text.trim())
+
+    setRunning(true)
+    setMsg(null)
+    setRunInfo({ processed: 0, total: filtered.length, spentCny: 0 })
+    try {
+      const res = await runAnnotation(filtered, {
+        baseUrl,
+        model,
+        apiKey: apiKey.trim(),
+        classes: props.classes,
+        plan: singlePlan,
+        sops,
+        getFrame,
+        onProgress: (info) => setRunInfo(info),
+      })
+      setCandidates((cs) => {
+        const ids = new Set(cs.map((c) => c.id))
+        const added = res.candidates.filter((c) => !ids.has(c.id))
+        return [...cs, ...added]
+      })
+      setCalls((n) => n + res.calls)
+      setSpentCny((n) => n + res.spentCny)
+      const parts = [`已对「${className}」执行单类补抽（目标 +5），本次成本 ¥${res.spentCny.toFixed(2)}。`]
+      if (res.reachedCap) parts.push(`已达成本上限 ¥${COST_CAP_CNY}，提前停止。`)
+      setMsg(parts.join(' '))
+    } catch (e) {
+      setMsg(`补抽失败：${(e as Error).message}`)
+    } finally {
+      setRunning(false)
+      setRunInfo(null)
+    }
   }
 
   const generateXml = async () => {
@@ -130,7 +222,7 @@ export default function AiPanel(props: Props) {
     <section className="panel">
       <div className="panel-header">
         <h2>第一轮 AI 标注</h2>
-        <span className="hint">开发测试使用模拟数据，不发起真实付费调用</span>
+        <span className="hint">真实 DeepSeek 调用，Key 仅当前会话，单次运行成本上限 ¥{COST_CAP_CNY}</span>
       </div>
 
       <div className="annot-grid">
@@ -140,7 +232,7 @@ export default function AiPanel(props: Props) {
             <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Base URL" />
             <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="模型" />
             <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="API Key（仅当前会话，不持久化）" />
-            <button className="btn small" onClick={testConnection}>测试连接</button>
+            <button className="btn small" onClick={testConnection} disabled={testing}>{testing ? '测试中…' : '测试连接'}</button>
             {testStatus && <span className="hint">{testStatus}</span>}
           </div>
         </div>
@@ -184,7 +276,7 @@ export default function AiPanel(props: Props) {
                     {progress ? `${progress.get(p.className)?.got ?? 0}/${progress.get(p.className)?.target ?? 0}` : '—'}
                   </td>
                   <td>
-                    <button className="btn small" onClick={() => resampleClass(p.className)} disabled={!progress}>补抽</button>
+                    <button className="btn small" onClick={() => resampleClass(p.className)} disabled={!progress || running}>补抽</button>
                   </td>
                 </tr>
               ))}
@@ -194,7 +286,8 @@ export default function AiPanel(props: Props) {
             合计 {total} / 100{planValid.error ? `：${planValid.error}` : ''}
           </p>
           <div className="export-actions">
-            <button className="btn primary" onClick={startAnnotation}>开始第一轮标注</button>
+            <button className="btn primary" onClick={startAnnotation} disabled={running}>{running ? '标注中…' : '开始第一轮标注'}</button>
+            {runInfo && <span className="hint">已处理 {runInfo.processed}/{runInfo.total}，累计成本 ¥{runInfo.spentCny.toFixed(2)}</span>}
           </div>
         </div>
 
@@ -203,7 +296,7 @@ export default function AiPanel(props: Props) {
             <div className="annot-block-title">候选列表（按类进度，勾选后生成 XML）</div>
             <div className="export-actions">
               <button className="btn" onClick={generateXml} disabled={exporting}>生成 example/xml（ZIP）</button>
-              <span className="hint">模型调用 {calls} 次；同时间帧可计入多个类，局部近重复已过滤。</span>
+              <span className="hint">模型调用 {calls} 次，累计成本 ¥{spentCny.toFixed(2)}；同时间帧可计入多个类，局部近重复已过滤。</span>
             </div>
             {candidates.length === 0 ? (
               <p className="muted">无候选。</p>

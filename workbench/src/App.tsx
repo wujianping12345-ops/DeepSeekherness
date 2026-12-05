@@ -715,6 +715,7 @@ export default function App() {
               images={activeData.import?.images ?? []}
               classes={availableClasses}
               imageUrls={imageUrls}
+              videoRef={videoRef}
             />
             <YoloPanel
               keyframes={activeData.keyframes}
