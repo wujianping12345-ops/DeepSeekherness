@@ -46,6 +46,8 @@ export interface ImportedImage {
   hasXml: boolean
   /** 从带时间的文件名解析出的时间（秒），无法解析为 null */
   time: number | null
+  /** 该图片上的标注框（图片标注编辑器，按项目持久化） */
+  boxes?: Box[]
 }
 
 /** 项目自带的文档（PDF / 各类 TSV） */
