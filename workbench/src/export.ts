@@ -1,4 +1,5 @@
 import type { Box, Keyframe } from './types'
+import { createId } from './storage'
 
 // File System Access API 最小类型声明
 interface FsHandle {
@@ -158,6 +159,54 @@ export function buildKeyframesTsv(keyframes: Keyframe[]): string {
     .sort((a, b) => a.time - b.time)
     .map((k) => `${k.time}\t${k.note ?? ''}`)
   return `时间\t备注\n${rows.join('\n')}${rows.length > 0 ? '\n' : ''}`
+}
+
+/** 读取图片自然尺寸 */
+export function loadImageSize(url: string): Promise<{ w: number; h: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight })
+    img.onerror = () => reject(new Error('图片加载失败'))
+    img.src = url
+  })
+}
+
+/** YOLO TXT：每框一行 class_id x_center y_center w h（归一化，class_id 为类别索引） */
+export function buildYoloTxt(boxes: Box[], classes: string[]): string {
+  const idx = new Map(classes.map((c, i) => [c, i]))
+  return boxes
+    .map((b) => {
+      const cid = idx.get(b.label) ?? 0
+      const cx = b.x + b.w / 2
+      const cy = b.y + b.h / 2
+      return `${cid} ${cx.toFixed(6)} ${cy.toFixed(6)} ${b.w.toFixed(6)} ${b.h.toFixed(6)}`
+    })
+    .join('\n')
+}
+
+/** 解析 Pascal VOC XML → 归一化 Box[]（正则实现，便于无头测试） */
+export function parseVocXml(text: string, width: number, height: number): Box[] {
+  const boxes: Box[] = []
+  const objRe = /<object>([\s\S]*?)<\/object>/g
+  let m: RegExpExecArray | null
+  while ((m = objRe.exec(text))) {
+    const body = m[1]
+    const name = body.match(/<name>([\s\S]*?)<\/name>/)?.[1]?.trim() ?? ''
+    const xmin = Number(body.match(/<xmin>([\s\S]*?)<\/xmin>/)?.[1])
+    const ymin = Number(body.match(/<ymin>([\s\S]*?)<\/ymin>/)?.[1])
+    const xmax = Number(body.match(/<xmax>([\s\S]*?)<\/xmax>/)?.[1])
+    const ymax = Number(body.match(/<ymax>([\s\S]*?)<\/ymax>/)?.[1])
+    if (!name || ![xmin, ymin, xmax, ymax].every((n) => Number.isFinite(n))) continue
+    boxes.push({
+      id: createId(),
+      label: name,
+      x: xmin / width,
+      y: ymin / height,
+      w: (xmax - xmin) / width,
+      h: (ymax - ymin) / height,
+    })
+  }
+  return boxes
 }
 
 function seekTo(video: HTMLVideoElement, time: number): Promise<void> {
