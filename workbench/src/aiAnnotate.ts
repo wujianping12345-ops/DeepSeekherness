@@ -440,14 +440,11 @@ export async function runAnnotation(
     }
 
     if (frame) {
-      try {
-        const res = await classifyFrame(baseUrl, model, apiKey, frame, classes, sops)
-        calls++
-        tracker.add(model, res.usage.promptTokens, res.usage.completionTokens)
-        cls = res.cls
-      } catch {
-        cls = null
-      }
+      // 调用失败（如 401 / 网络错误）直接抛出，由调用方展示错误并中止，避免逐候选空跑
+      const res = await classifyFrame(baseUrl, model, apiKey, frame, classes, sops)
+      calls++
+      tracker.add(model, res.usage.promptTokens, res.usage.completionTokens)
+      cls = res.cls
     } else {
       skippedNoFrame++
     }
