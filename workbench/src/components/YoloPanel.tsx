@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import type { Keyframe } from '../types'
 import {
   parseClassesTxt,
@@ -7,12 +8,13 @@ import {
   MAX_TOTAL_YOLO,
 } from '../yoloAnnotate'
 import type { ClassPlan, ProgressEntry, YoloFrame } from '../yoloAnnotate'
-import { buildVocXml } from '../export'
+import { buildVocXml, captureFrame } from '../export'
 import type { Box } from '../types'
 
 interface Props {
   keyframes: Keyframe[]
   classes: string[]
+  videoRef: RefObject<HTMLVideoElement>
 }
 
 const MOCK_IMG_W = 640
@@ -107,11 +109,25 @@ export default function YoloPanel(props: Props) {
     try {
       const { default: JSZip } = await import('jszip')
       const zip = new JSZip()
+      const video = props.videoRef.current
+      const vw = video?.videoWidth ?? 0
+      const vh = video?.videoHeight ?? 0
+      const imgW = vw > 0 ? vw : MOCK_IMG_W
+      const imgH = vh > 0 ? vh : MOCK_IMG_H
       let n = 0
+      let jpgCount = 0
       for (const f of sel) {
         const filename = yoloFrameFilename(f.time)
         const boxes: Box[] = f.detections.map((d) => ({ id: `d-${f.frameIndex}-${d.classId}`, label: d.className, x: d.x, y: d.y, w: d.w, h: d.h }))
-        zip.file(`example/xml/${filename.replace(/\.jpg$/i, '.xml')}`, buildVocXml(filename, boxes, MOCK_IMG_W, MOCK_IMG_H))
+        // 真实抽帧：从视频捕获该时间点的原始 JPG（检测框写入同名 XML，不画进 JPG）
+        if (video && vw > 0 && vh > 0) {
+          const blob = await captureFrame(video, f.time, [])
+          if (blob) {
+            zip.file(`example/jpg/${filename}`, blob)
+            jpgCount++
+          }
+        }
+        zip.file(`example/xml/${filename.replace(/\.jpg$/i, '.xml')}`, buildVocXml(filename, boxes, imgW, imgH))
         n++
       }
       zip.file('labels.txt', trainClasses.join('\n') + '\n')
@@ -124,7 +140,8 @@ export default function YoloPanel(props: Props) {
       a.click()
       document.body.removeChild(a)
       setTimeout(() => URL.revokeObjectURL(u), 10000)
-      setMsg(`已写入 ${n} 份 example/xml（同帧多类框合并），并附带 labels.txt；保存到 yolo-export.zip。实际 JPG 捕获需视频（第 2 阶段 captureFrame，本阶段模拟未接入）。`)
+      const jpgNote = video && vw > 0 ? `，并从视频真实捕获 ${jpgCount} 张 JPG` : '（未选择视频，仅写 XML）'
+      setMsg(`已写入 ${n} 份 example/xml（同帧多类框合并，尺寸 ${imgW}×${imgH}）${jpgNote}，并附带 labels.txt；保存到 yolo-export.zip。`)
     } catch (e) {
       setMsg(`写入失败：${(e as Error).message}`)
     } finally {

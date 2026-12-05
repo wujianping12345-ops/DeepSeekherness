@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import type { ImportedDoc, ImportedImage, Keyframe } from '../types'
+import type { ImportedDoc, ImportedImage, Keyframe, SopStep } from '../types'
 import { computeDeliveryStats, buildPendingReviewTsv, buildDeliveryReport } from '../deliveryStats'
 import { buildLabelsText } from '../export'
 import { buildXlsxBlob } from '../xlsx'
 import type { Sheet } from '../xlsx'
+import { estimateCycles, buildCycleCoverageTsv } from '../cycleState'
 
 interface Props {
   station: string
@@ -13,6 +14,7 @@ interface Props {
   classes: string[]
   docs: ImportedDoc[]
   labelsSource: string | null
+  sops: SopStep[]
 }
 
 const DOC_KIND_LABELS: Record<string, string> = {
@@ -40,11 +42,21 @@ export default function DeliveryPanel(props: Props) {
     [props.images, props.keyframes, props.docs],
   )
 
+  const cycleEst = useMemo(
+    () => estimateCycles(props.keyframes, props.sops),
+    [props.keyframes, props.sops],
+  )
+
   const exportClassList = () => {
     const text = buildLabelsText(props.classes)
     downloadFile('labels.txt', text)
     downloadFile('classes.txt', text)
     setMsg('已导出 labels.txt / classes.txt。')
+  }
+
+  const exportCycleCoverageTsv = () => {
+    downloadFile('周期动作覆盖(估计).tsv', buildCycleCoverageTsv(cycleEst), 'text/tab-separated-values')
+    setMsg('已导出周期动作覆盖（估计）TSV。')
   }
 
   const exportPendingReviewTsv = () => {
@@ -180,6 +192,38 @@ export default function DeliveryPanel(props: Props) {
             </ul>
           )}
           <p className="hint">TSV 内容需在重新导入项目目录后访问（浏览器不持久化原始文件内容）。</p>
+        </div>
+
+        <div className="annot-block">
+          <div className="annot-block-title">周期动作覆盖（估计）</div>
+          {cycleEst.cycles.length === 0 ? (
+            <p className="muted">无关键帧，无法估计周期边界与动作起止。</p>
+          ) : (
+            <>
+              <table className="ai-plan-table">
+                <thead>
+                  <tr><th>周期</th><th>动作</th><th>起始(s)</th><th>结束(s)</th><th>帧数</th></tr>
+                </thead>
+                <tbody>
+                  {cycleEst.cycles.map((c) =>
+                    c.steps.map((s, i) => (
+                      <tr key={`${c.cycleIndex}-${i}`}>
+                        <td>{i === 0 ? `周期 ${c.cycleIndex}` : ''}</td>
+                        <td>{s.text}</td>
+                        <td>{s.startTime.toFixed(2)}</td>
+                        <td>{s.endTime.toFixed(2)}</td>
+                        <td>{s.count}</td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+              <div className="export-actions">
+                <button className="btn small" onClick={exportCycleCoverageTsv}>下载周期动作覆盖 TSV</button>
+              </div>
+              <p className="hint">启发式估计（间隔阈值 {cycleEst.gapThreshold}s，SOP 顺序回退或长停顿判为新周期），需另行核对。</p>
+            </>
+          )}
         </div>
 
         <div className="annot-block">
