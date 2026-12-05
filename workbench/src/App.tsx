@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Box, Project, ProjectData, SopCardDraft, StageId } from './types'
+import type { AppState, Box, Project, ProjectData, SopCardDraft } from './types'
 import { createId, loadState, saveState } from './storage'
 import { moveItem } from './utils'
-import { deriveStageViews } from './stages'
 import { generateCardDraft } from './sopCard'
 import type { ScanResult } from './projectImport'
 import { exportAnnotations, keyframesTsvFilename, planExport, parseVocXml } from './export'
@@ -14,7 +13,6 @@ import PartNameReviewPanel from './components/PartNameReviewPanel'
 import SopCardPanel from './components/SopCardPanel'
 import KeyframePanel from './components/KeyframePanel'
 import ImportPanel from './components/ImportPanel'
-import StagePanel from './components/StagePanel'
 import AnnotationPanel from './components/AnnotationPanel'
 import ImageEditorPanel from './components/ImageEditorPanel'
 import AiPanel from './components/AiPanel'
@@ -53,8 +51,6 @@ export default function App() {
   const activeData: ProjectData = activeProject
     ? state.projectData[activeProject.id] ?? { sops: [], keyframes: [] }
     : { sops: [], keyframes: [] }
-
-  const stageViews = activeProject ? deriveStageViews(activeData) : []
 
   const projectClasses = activeData.classes ?? []
   const historyClasses = state.classHistory ?? []
@@ -656,34 +652,6 @@ export default function App() {
     [activeProject, activeData.import?.images, patchProjectData],
   )
 
-  const confirmStage = useCallback(
-    (stageId: StageId) => {
-      if (!activeProject) return
-      patchProjectData(activeProject.id, (d) => ({
-        ...d,
-        stages: {
-          ...(d.stages ?? {}),
-          [stageId]: { status: 'confirmed', note: d.stages?.[stageId]?.note ?? '' },
-        },
-      }))
-    },
-    [activeProject, patchProjectData],
-  )
-
-  const updateStageNote = useCallback(
-    (stageId: StageId, note: string) => {
-      if (!activeProject) return
-      patchProjectData(activeProject.id, (d) => ({
-        ...d,
-        stages: {
-          ...(d.stages ?? {}),
-          [stageId]: { status: d.stages?.[stageId]?.status ?? 'pending', note },
-        },
-      }))
-    },
-    [activeProject, patchProjectData],
-  )
-
   // 非输入区域按 S 记录当前帧
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -793,6 +761,15 @@ export default function App() {
                 全量 YOLO
               </button>
             </nav>
+            {view === 'workbench' && (
+              <ImportPanel
+                importData={activeData.import ?? null}
+                station={activeProject.station}
+                sku={activeProject.sku}
+                feedback={importFeedback}
+                onImported={handleImported}
+              />
+            )}
             <div
               className="video-holder"
               style={view === 'workbench' ? undefined : { display: 'none' }}
@@ -810,17 +787,20 @@ export default function App() {
             </div>
             {view === 'workbench' && (
               <>
-                <ImportPanel
-                  importData={activeData.import ?? null}
-                  station={activeProject.station}
-                  sku={activeProject.sku}
-                  feedback={importFeedback}
-                  onImported={handleImported}
-                />
-                <StagePanel
-                  views={stageViews}
-                  onConfirm={confirmStage}
-                  onNoteChange={updateStageNote}
+                <KeyframePanel
+                  keyframes={activeData.keyframes}
+                  sops={activeData.sops}
+                  videoReady={videoStatus.ready}
+                  selectedKeyframeId={selectedKeyframeId}
+                  onMarkCurrentFrame={markCurrentFrame}
+                  onJump={jumpToTime}
+                  onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
+                  onReorder={(from, to) => reorderKeyframes(activeProject.id, from, to)}
+                  onRemove={(id) => removeKeyframe(activeProject.id, id)}
+                  onAssociate={(id, sopStepId) =>
+                    associateKeyframe(activeProject.id, id, sopStepId)
+                  }
+                  onSelectKeyframe={selectKeyframe}
                 />
                 <SopPanel
                   sops={activeData.sops}
@@ -842,21 +822,6 @@ export default function App() {
                   videoReady={videoStatus.ready}
                   onRename={(oldName, newName) => renamePartName(oldName, newName)}
                   onJump={jumpToTime}
-                />
-                <KeyframePanel
-                  keyframes={activeData.keyframes}
-                  sops={activeData.sops}
-                  videoReady={videoStatus.ready}
-                  selectedKeyframeId={selectedKeyframeId}
-                  onMarkCurrentFrame={markCurrentFrame}
-                  onJump={jumpToTime}
-                  onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
-                  onReorder={(from, to) => reorderKeyframes(activeProject.id, from, to)}
-                  onRemove={(id) => removeKeyframe(activeProject.id, id)}
-                  onAssociate={(id, sopStepId) =>
-                    associateKeyframe(activeProject.id, id, sopStepId)
-                  }
-                  onSelectKeyframe={selectKeyframe}
                 />
                 <AnnotationPanel
                   classes={projectClasses}
