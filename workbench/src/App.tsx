@@ -653,6 +653,32 @@ export default function App() {
               onSelectBox={selectBox}
               onAddBox={addBox}
             />
+            <SopPanel
+              sops={activeData.sops}
+              projectLabel={projectLabel(activeProject)}
+              onAddStep={() => addSopStep(activeProject.id)}
+              onChangeText={(stepId, text) =>
+                updateSopStep(activeProject.id, stepId, text)
+              }
+              onMove={(stepId, dir) => moveSopStep(activeProject.id, stepId, dir)}
+              onReorder={(from, to) => reorderSops(activeProject.id, from, to)}
+              onRemove={(stepId) => removeSopStep(activeProject.id, stepId)}
+            />
+            <KeyframePanel
+              keyframes={activeData.keyframes}
+              sops={activeData.sops}
+              videoReady={videoStatus.ready}
+              selectedKeyframeId={selectedKeyframeId}
+              onMarkCurrentFrame={markCurrentFrame}
+              onJump={jumpToTime}
+              onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
+              onReorder={(from, to) => reorderKeyframes(activeProject.id, from, to)}
+              onRemove={(id) => removeKeyframe(activeProject.id, id)}
+              onAssociate={(id, sopStepId) =>
+                associateKeyframe(activeProject.id, id, sopStepId)
+              }
+              onSelectKeyframe={selectKeyframe}
+            />
             <AnnotationPanel
               classes={projectClasses}
               availableClasses={availableClasses}
@@ -706,32 +732,6 @@ export default function App() {
               classes={availableClasses}
               docs={activeData.import?.docs ?? []}
               labelsSource={activeData.import?.labelsSource ?? null}
-            />
-            <SopPanel
-              sops={activeData.sops}
-              projectLabel={projectLabel(activeProject)}
-              onAddStep={() => addSopStep(activeProject.id)}
-              onChangeText={(stepId, text) =>
-                updateSopStep(activeProject.id, stepId, text)
-              }
-              onMove={(stepId, dir) => moveSopStep(activeProject.id, stepId, dir)}
-              onReorder={(from, to) => reorderSops(activeProject.id, from, to)}
-              onRemove={(stepId) => removeSopStep(activeProject.id, stepId)}
-            />
-            <KeyframePanel
-              keyframes={activeData.keyframes}
-              sops={activeData.sops}
-              videoReady={videoStatus.ready}
-              selectedKeyframeId={selectedKeyframeId}
-              onMarkCurrentFrame={markCurrentFrame}
-              onJump={jumpToTime}
-              onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
-              onReorder={(from, to) => reorderKeyframes(activeProject.id, from, to)}
-              onRemove={(id) => removeKeyframe(activeProject.id, id)}
-              onAssociate={(id, sopStepId) =>
-                associateKeyframe(activeProject.id, id, sopStepId)
-              }
-              onSelectKeyframe={selectKeyframe}
             />
           </>
         ) : (
