@@ -10,6 +10,7 @@ import type { ExportResult } from './export'
 import Sidebar from './components/Sidebar'
 import VideoPanel from './components/VideoPanel'
 import SopPanel from './components/SopPanel'
+import PartNameReviewPanel from './components/PartNameReviewPanel'
 import SopCardPanel from './components/SopCardPanel'
 import KeyframePanel from './components/KeyframePanel'
 import ImportPanel from './components/ImportPanel'
@@ -351,6 +352,50 @@ export default function App() {
       }))
     },
     [activeProject, patchProjectData],
+  )
+
+  // 零件名称纠错：把某名称在所有关键帧与示范图标注框上改为新名称，
+  // 同步改名类别清单，并把新名称记入全局历史类别（积累物品名称）。
+  const renamePartName = useCallback(
+    (oldName: string, newName: string) => {
+      if (!activeProject) return
+      const n = newName.trim()
+      if (!n || n === oldName) return
+      setState((prev) => {
+        const pd = prev.projectData[activeProject.id] ?? { sops: [], keyframes: [] }
+        const renameBoxes = (boxes?: Box[]): Box[] | undefined =>
+          boxes ? boxes.map((b) => (b.label === oldName ? { ...b, label: n } : b)) : undefined
+        const classes = [...new Set((pd.classes ?? []).map((c) => (c === oldName ? n : c)))]
+        const history = prev.classHistory ?? []
+        const nextHistory = [...new Set(history.map((c) => (c === oldName ? n : c)))]
+        if (!nextHistory.includes(n)) nextHistory.push(n)
+        return {
+          ...prev,
+          classHistory: nextHistory,
+          projectData: {
+            ...prev.projectData,
+            [activeProject.id]: {
+              ...pd,
+              keyframes: pd.keyframes.map((k) => {
+                const boxes = renameBoxes(k.boxes)
+                return boxes ? { ...k, boxes } : k
+              }),
+              import: pd.import
+                ? {
+                    ...pd.import,
+                    images: pd.import.images.map((img) => {
+                      const boxes = renameBoxes(img.boxes)
+                      return boxes ? { ...img, boxes } : img
+                    }),
+                  }
+                : pd.import,
+              classes,
+            },
+          },
+        }
+      })
+    },
+    [activeProject],
   )
 
   const handleExport = useCallback(
@@ -740,6 +785,15 @@ export default function App() {
               onReorder={(from, to) => reorderSops(activeProject.id, from, to)}
               onRemove={(stepId) => removeSopStep(activeProject.id, stepId)}
               onGenerateCard={generateCard}
+            />
+            <PartNameReviewPanel
+              keyframes={activeData.keyframes}
+              images={activeData.import?.images ?? []}
+              imageUrls={imageUrls}
+              videoRef={videoRef}
+              videoReady={videoStatus.ready}
+              onRename={(oldName, newName) => renamePartName(oldName, newName)}
+              onJump={jumpToTime}
             />
             <SopCardPanel
               draft={activeData.sopCard?.draft ?? null}
