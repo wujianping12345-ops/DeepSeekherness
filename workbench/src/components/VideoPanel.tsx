@@ -159,7 +159,9 @@ export default function VideoPanel({
             <img src={imageUrl} className="video" alt={imageName} />
           ) : (
             <div className="video-placeholder">
-              暂无示范图，请先导入项目目录。
+              {images.length > 0
+                ? '示范图资源尚未加载，请重新导入项目目录。'
+                : '暂无示范图，请先导入项目目录。'}
             </div>
           )}
         </div>
