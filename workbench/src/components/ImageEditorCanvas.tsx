@@ -166,7 +166,7 @@ export default forwardRef<EditorCanvasHandle, Props>(function ImageEditorCanvas(
     if (c.width !== viewport.w) c.width = viewport.w
     if (c.height !== viewport.h) c.height = viewport.h
     ctx.clearRect(0, 0, c.width, c.height)
-    ctx.fillStyle = '#0a0f12'
+    ctx.fillStyle = '#f1f5f9'
     ctx.fillRect(0, 0, c.width, c.height)
     const img = imgRef.current
     if (img && imgSize) {
@@ -178,8 +178,8 @@ export default forwardRef<EditorCanvasHandle, Props>(function ImageEditorCanvas(
       ctx.font = `${Math.max(12, 12 / zoom)}px sans-serif`
       for (const b of props.boxes) {
         const sel = b.id === props.selectedBoxId
-        ctx.strokeStyle = sel ? '#7ce0b5' : '#5fd0a0'
-        ctx.fillStyle = sel ? '#7ce0b5' : '#5fd0a0'
+        ctx.strokeStyle = sel ? '#34d399' : '#10b981'
+        ctx.fillStyle = sel ? '#34d399' : '#10b981'
         ctx.strokeRect(b.x * imgSize.w, b.y * imgSize.h, b.w * imgSize.w, b.h * imgSize.h)
         ctx.fillText(b.label, b.x * imgSize.w + 2, Math.max(14, b.y * imgSize.h - 2))
         if (sel) {
@@ -191,7 +191,7 @@ export default forwardRef<EditorCanvasHandle, Props>(function ImageEditorCanvas(
             [b.x + b.w, b.y + b.h],
           ]
           for (const [cx, cy] of corners) {
-            ctx.fillStyle = '#7ce0b5'
+            ctx.fillStyle = '#34d399'
             ctx.fillRect(cx * imgSize.w - hs / 2, cy * imgSize.h - hs / 2, hs, hs)
           }
         }

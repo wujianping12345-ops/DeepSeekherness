@@ -1,31 +1,31 @@
 :root {
-  color-scheme: dark;
-  --bg: #0e1417;
-  --panel-bg: #151d21;
-  --surface: #1b2429;
-  --surface-hover: #212c31;
-  --border: #29343a;
-  --border-strong: #3a484f;
-  --text: #e8eef1;
-  --muted: #9aa7ad;
-  --accent: #5fd0a0;
-  --accent-hover: #7ce0b5;
-  --accent-weak: #1b3a2e;
-  --accent-border: #2f6a52;
-  --on-accent: #06281b;
-  --danger: #f0715f;
-  --danger-weak: #3a211e;
-  --danger-border: #5e2c27;
-  --success-text: #7ce0b5;
-  --success-weak: #1b3a2e;
-  --success-border: #2f6a52;
-  --warning-text: #efbf6d;
-  --warning-weak: #382d1a;
-  --warning-border: #6a5324;
+  color-scheme: light;
+  --bg: #f4f6f8;
+  --panel-bg: #ffffff;
+  --surface: #f7f9fb;
+  --surface-hover: #edf1f5;
+  --border: #e4e9ee;
+  --border-strong: #c6d0d8;
+  --text: #1f2937;
+  --muted: #6b7a86;
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-weak: #ecfdf5;
+  --accent-border: #a7f3d0;
+  --on-accent: #ffffff;
+  --danger: #e5484d;
+  --danger-weak: #fdf0f0;
+  --danger-border: #f5c2c4;
+  --success-text: #059669;
+  --success-weak: #ecfdf5;
+  --success-border: #a7f3d0;
+  --warning-text: #b45309;
+  --warning-weak: #fef3c7;
+  --warning-border: #fcd34d;
   --radius: 10px;
   --radius-sm: 6px;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(0, 0, 0, 0.25);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 12px 30px rgba(16, 24, 40, 0.14);
 }
 
 * {
@@ -50,7 +50,7 @@ body {
 }
 
 ::selection {
-  background: var(--accent-weak);
+  background: var(--accent-border);
   color: var(--text);
 }
 
@@ -67,7 +67,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4a5961;
+  background: #9aa7b3;
   background-clip: padding-box;
 }
 
@@ -1205,7 +1205,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
-  background: #0a0f12;
+  background: #f1f5f9;
 }
 
 .editor-canvas {
@@ -1415,7 +1415,7 @@ body {
   overflow: hidden;
   border: 1px solid var(--border, #2a3);
   border-radius: 6px;
-  background: #0c1210;
+  background: #f1f5f9;
 }
 .box-gallery-item img {
   width: 100%;
