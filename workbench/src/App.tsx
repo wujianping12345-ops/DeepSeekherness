@@ -13,6 +13,7 @@ import KeyframePanel from './components/KeyframePanel'
 import ImportPanel from './components/ImportPanel'
 import StagePanel from './components/StagePanel'
 import AnnotationPanel from './components/AnnotationPanel'
+import YoloPanel from './components/YoloPanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -582,6 +583,10 @@ export default function App() {
               onDeleteBox={deleteBox}
               onJump={jumpToTime}
               onExport={handleExport}
+            />
+            <YoloPanel
+              keyframes={activeData.keyframes}
+              classes={availableClasses}
             />
             <SopPanel
               sops={activeData.sops}
