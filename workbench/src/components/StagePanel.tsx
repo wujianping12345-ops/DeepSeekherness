@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { StageId } from '../types'
 import type { StageView } from '../stages'
 
@@ -14,12 +15,25 @@ const STATUS_BADGE: Record<StageView['status'], { text: string; className: strin
 }
 
 export default function StagePanel(props: Props) {
+  const [collapsed, setCollapsed] = useState(false)
+
   return (
     <section className="panel">
-      <div className="panel-header">
+      <div className={`panel-header${collapsed ? ' collapsed' : ''}`}>
         <h2>四阶段流程</h2>
-        <span className="hint">按顺序确认，交付需人工确认</span>
+        <div className="panel-actions">
+          <span className="hint">按顺序确认，交付需人工确认</span>
+          <button
+            className="collapse-btn"
+            onClick={() => setCollapsed((c) => !c)}
+            title={collapsed ? '展开四阶段流程' : '收起四阶段流程'}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? '▸' : '▾'}
+          </button>
+        </div>
       </div>
+      {!collapsed && (
       <ol className="stage-list">
         {props.views.map((view, index) => {
           const badge = STATUS_BADGE[view.status]
@@ -55,6 +69,7 @@ export default function StagePanel(props: Props) {
           )
         })}
       </ol>
+      )}
     </section>
   )
 }
