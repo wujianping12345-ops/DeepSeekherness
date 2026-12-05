@@ -171,17 +171,40 @@ export function loadImageSize(url: string): Promise<{ w: number; h: number }> {
   })
 }
 
-/** YOLO TXT：每框一行 class_id x_center y_center w h（归一化，class_id 为类别索引） */
+/**
+ * 收集 YOLO 类别映射：既定类别（labels.txt / classes.txt）保持原有顺序，
+ * 随后按框出现顺序补全新增类别，去重并过滤空标签。
+ * 这样每个框的 label 都能索引到唯一、有序、正确的 class_id。
+ */
+export function buildYoloClasses(established: string[], boxes: Box[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  const push = (raw: string) => {
+    const label = raw.trim()
+    if (!label || seen.has(label)) return
+    seen.add(label)
+    out.push(label)
+  }
+  for (const c of established) push(c)
+  for (const b of boxes) push(b.label)
+  return out
+}
+
+/** YOLO TXT：每框一行 class_id x_center y_center w h（归一化，class_id 为类别索引）。
+ *  空标签与不在类别映射中的未知标签不写行，避免静默映射到 0。 */
 export function buildYoloTxt(boxes: Box[], classes: string[]): string {
   const idx = new Map(classes.map((c, i) => [c, i]))
-  return boxes
-    .map((b) => {
-      const cid = idx.get(b.label) ?? 0
-      const cx = b.x + b.w / 2
-      const cy = b.y + b.h / 2
-      return `${cid} ${cx.toFixed(6)} ${cy.toFixed(6)} ${b.w.toFixed(6)} ${b.h.toFixed(6)}`
-    })
-    .join('\n')
+  const lines: string[] = []
+  for (const b of boxes) {
+    const label = b.label.trim()
+    if (!label) continue
+    const cid = idx.get(label)
+    if (cid === undefined) continue
+    const cx = b.x + b.w / 2
+    const cy = b.y + b.h / 2
+    lines.push(`${cid} ${cx.toFixed(6)} ${cy.toFixed(6)} ${b.w.toFixed(6)} ${b.h.toFixed(6)}`)
+  }
+  return lines.join('\n')
 }
 
 /** 解析 Pascal VOC XML → 归一化 Box[]（正则实现，便于无头测试） */
