@@ -15,6 +15,14 @@ interface Props {
   selectedBoxId: string | null
   onSelectBox: (id: string | null) => void
   onAddBox: (rect: { x: number; y: number; w: number; h: number }) => void
+  /** 拖动移动或四角缩放已有框后回传新矩形 */
+  onChangeBox: (id: string, rect: { x: number; y: number; w: number; h: number }) => void
+  /** 删除选中框（工具栏按钮） */
+  onDeleteBox: (id: string) => void
+  /** 预览当前关键帧：捕获该帧与标注框，返回预览图并自动载入图片编辑器 */
+  onCapturePreview: () => Promise<{ url: string; name: string; boxCount: number } | null>
+  /** 是否已选择关键帧（决定「预览标注」是否可用） */
+  hasSelectedKeyframe: boolean
   /** 导入的示范图（用于与视频切换对照） */
   images: ImportedImage[]
   imageUrls: Record<string, string>
@@ -30,6 +38,10 @@ export default function VideoPanel({
   selectedBoxId,
   onSelectBox,
   onAddBox,
+  onChangeBox,
+  onDeleteBox,
+  onCapturePreview,
+  hasSelectedKeyframe,
   images,
   imageUrls,
 }: Props) {
@@ -45,6 +57,11 @@ export default function VideoPanel({
   /** 显示模式：视频 或 示范图 */
   const [mode, setMode] = useState<'video' | 'image'>('video')
   const [imageId, setImageId] = useState<string | null>(null)
+  /** 标注工具：选择/移动 或 画框 */
+  const [tool, setTool] = useState<'select' | 'draw'>('draw')
+  /** 当前关键帧的标注预览结果 */
+  const [preview, setPreview] = useState<{ url: string; name: string; boxCount: number } | null>(null)
+  const [previewing, setPreviewing] = useState(false)
 
   useEffect(() => {
     return () => {
@@ -111,6 +128,18 @@ export default function VideoPanel({
   const switchToImage = () => {
     setMode('image')
     if (!imageId && images[0]) setImageId(images[0].id)
+  }
+
+  const handlePreview = async () => {
+    const v = videoRef.current
+    if (v && !v.paused) v.pause()
+    setPreviewing(true)
+    try {
+      const result = await onCapturePreview()
+      if (result) setPreview(result)
+    } finally {
+      setPreviewing(false)
+    }
   }
 
   return (
@@ -195,8 +224,10 @@ export default function VideoPanel({
             boxes={boxes}
             selectedBoxId={selectedBoxId}
             disabled={playing || !videoSrc}
+            tool={tool}
             onSelectBox={onSelectBox}
             onAddBox={onAddBox}
+            onChangeBox={onChangeBox}
           />
           {error && <div className="video-error">{error}</div>}
         </div>
@@ -223,6 +254,61 @@ export default function VideoPanel({
             </select>
           </label>
           <span className="hint">示范图仅供对照参考，画框请在「视频」模式进行。</span>
+        </div>
+      )}
+
+      {mode === 'video' && videoSrc && (
+        <div className="annot-toolbar">
+          <div className="seg-toggle" role="group" aria-label="标注工具">
+            <button
+              className={`btn small${tool === 'select' ? ' primary' : ''}`}
+              onClick={() => setTool('select')}
+              title="点击框选中，拖动移动，拖四角缩放"
+            >
+              选择/移动
+            </button>
+            <button
+              className={`btn small${tool === 'draw' ? ' primary' : ''}`}
+              onClick={() => setTool('draw')}
+              title="空白处拖动绘制新框"
+            >
+              画框
+            </button>
+          </div>
+          <button
+            className="btn small"
+            disabled={!selectedBoxId}
+            onClick={() => selectedBoxId && onDeleteBox(selectedBoxId)}
+            title="删除选中框（或按 Delete）"
+          >
+            删除选中
+          </button>
+          <button
+            className="btn small primary"
+            disabled={previewing || !hasSelectedKeyframe}
+            onClick={handlePreview}
+            title={
+              hasSelectedKeyframe
+                ? '捕获当前关键帧与标注框，预览并自动载入图片编辑器'
+                : '请先在「关键帧」列表选择一帧'
+            }
+          >
+            {previewing ? '预览中…' : '预览标注'}
+          </button>
+          <span className="hint">
+            {tool === 'draw'
+              ? '画框：空白处拖动绘制新框；点击已有框可选中、拖动或缩放。'
+              : '选择/移动：点击框选中，拖动框身移动，拖四角缩放。'}
+          </span>
+        </div>
+      )}
+
+      {mode === 'video' && preview && (
+        <div className="annot-preview">
+          <img src={preview.url} alt={preview.name} />
+          <span className="hint">
+            {preview.name}（{preview.boxCount} 框）已作为图片载入「图片标注编辑器」。
+          </span>
         </div>
       )}
 
@@ -278,7 +364,7 @@ export default function VideoPanel({
       )}
       {mode === 'video' && videoSrc && (
         <p className="hint">
-          步进按约 30 fps（1/30 秒）计算；若视频非 30 fps，帧位可能不完全对齐。暂停后可拖动画面画框，播放时自动收起画框层。
+          步进按约 30 fps（1/30 秒）计算；若视频非 30 fps，帧位可能不完全对齐。暂停后可画框、选中、移动与缩放标注框，播放时自动收起画框层。
         </p>
       )}
     </section>
