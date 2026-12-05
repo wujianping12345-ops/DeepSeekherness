@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Box, ImportedImage, Project, ProjectData, StageId } from './types'
+import type { AppState, Box, Project, ProjectData, StageId } from './types'
 import { createId, loadState, saveState } from './storage'
 import { moveItem } from './utils'
 import { deriveStageViews } from './stages'
@@ -17,6 +17,7 @@ import ImageEditorPanel from './components/ImageEditorPanel'
 import AiPanel from './components/AiPanel'
 import YoloPanel from './components/YoloPanel'
 import DeliveryPanel from './components/DeliveryPanel'
+import LocalServicePanel from './components/LocalServicePanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -463,65 +464,86 @@ export default function App() {
       if (!activeProject) return
       const imgFiles = files.filter((f) => /\.(jpg|jpeg|png)$/i.test(f.name))
       const xmlFiles = files.filter((f) => /\.xml$/i.test(f.name))
-      const newImages: ImportedImage[] = []
-      const newUrls: Record<string, string> = {}
-      for (const f of imgFiles) {
-        const id = createId()
+      const existingImages = activeData.import?.images ?? []
+      const byName = new Map(existingImages.map((i) => [i.name, i]))
+
+      // 同名图片复用既有 id（保留草稿框并恢复原图 URL），新图片使用新 id
+      const entries = imgFiles.map((f) => {
+        const base = f.name.replace(/\.(jpg|jpeg|png)$/i, '')
+        const xml = xmlFiles.find((x) => x.name.toLowerCase() === `${base.toLowerCase()}.xml`)
+        const prev = byName.get(f.name)
+        const id = prev ? prev.id : createId()
         let url = ''
         try {
           url = URL.createObjectURL(f)
         } catch {
           url = ''
         }
-        const base = f.name.replace(/\.(jpg|jpeg|png)$/i, '')
-        const xml = xmlFiles.find((x) => x.name.toLowerCase() === `${base.toLowerCase()}.xml`)
-        newImages.push({ id, name: f.name, relativePath: f.name, hasXml: !!xml, time: null })
-        newUrls[id] = url
-      }
-      // 解析 XML 恢复框（需图片尺寸，留待异步处理）
+        return { file: f, base, xml, prev, id, url }
+      })
+
+      // 解析同名 XML 恢复框（需图片尺寸，留待异步处理）
       void (async () => {
-        const sized: ImportedImage[] = []
-        for (const img of newImages) {
-          const url = newUrls[img.id]
-          if (!url) {
-            sized.push(img)
-            continue
-          }
-          try {
-            const size = await new Promise<{ w: number; h: number }>((resolve, reject) => {
-              const im = new Image()
-              im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight })
-              im.onerror = () => reject(new Error('load fail'))
-              im.src = url
-            })
-            const base = img.name.replace(/\.(jpg|jpeg|png)$/i, '')
-            const xml = xmlFiles.find((x) => x.name.toLowerCase() === `${base.toLowerCase()}.xml`)
-            if (xml) {
-              const text = await xml.text()
-              sized.push({ ...img, boxes: parseVocXml(text, size.w, size.h) })
-            } else {
-              sized.push(img)
+        const resolved: { id: string; name: string; hasXml: boolean; boxes?: Box[] }[] = []
+        for (const e of entries) {
+          let boxes: Box[] | undefined
+          if (e.url && e.xml) {
+            try {
+              const size = await new Promise<{ w: number; h: number }>((resolve, reject) => {
+                const im = new Image()
+                im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight })
+                im.onerror = () => reject(new Error('load fail'))
+                im.src = e.url
+              })
+              boxes = parseVocXml(await e.xml.text(), size.w, size.h)
+            } catch {
+              boxes = undefined
             }
-          } catch {
-            sized.push(img)
           }
+          resolved.push({ id: e.id, name: e.file.name, hasXml: !!e.xml, boxes })
         }
+
         patchProjectData(activeProject.id, (d) => {
           const existing = d.import?.images ?? []
-          const byName = new Map(existing.map((i) => [i.name, i]))
-          const merged = sized.map((img) => {
-            const prev = byName.get(img.name)
-            return prev ? { ...prev, ...img, boxes: img.boxes ?? prev.boxes } : img
-          })
+          const existingByName = new Map(existing.map((i) => [i.name, i]))
+          const nextImages = [...existing]
+          for (const r of resolved) {
+            const prev = existingByName.get(r.name)
+            if (prev) {
+              // 同名图片：保留草稿框，仅恢复原图 URL 与 XML 元数据
+              const idx = nextImages.findIndex((i) => i.id === prev.id)
+              const hasDraftBoxes = (prev.boxes?.length ?? 0) > 0
+              nextImages[idx] = {
+                ...prev,
+                hasXml: prev.hasXml || r.hasXml,
+                ...(hasDraftBoxes ? {} : { boxes: r.boxes }),
+              }
+            } else {
+              nextImages.push({
+                id: r.id,
+                name: r.name,
+                relativePath: r.name,
+                hasXml: r.hasXml,
+                time: null,
+                ...(r.boxes && r.boxes.length > 0 ? { boxes: r.boxes } : {}),
+              })
+            }
+          }
           return {
             ...d,
-            import: { ...(d.import ?? { dirName: '', images: [], labels: [], labelsSource: null, docs: [], importedAt: Date.now() }), images: [...existing, ...merged.filter((m) => !byName.has(m.name))] },
+            import: {
+              ...(d.import ?? { dirName: '', images: [], labels: [], labelsSource: null, docs: [], importedAt: Date.now() }),
+              images: nextImages,
+            },
           }
         })
-        setImageUrls((prev) => ({ ...prev, ...newUrls }))
+
+        const finalUrls: Record<string, string> = {}
+        for (const e of entries) finalUrls[e.id] = e.url
+        setImageUrls((prev) => ({ ...prev, ...finalUrls }))
       })()
     },
-    [activeProject, patchProjectData],
+    [activeProject, activeData.import?.images, patchProjectData],
   )
 
   const confirmStage = useCallback(
@@ -719,6 +741,7 @@ export default function App() {
               images={activeData.import?.images ?? []}
               classes={availableClasses}
               imageUrls={imageUrls}
+              videoRef={videoRef}
             />
             <YoloPanel
               keyframes={activeData.keyframes}
@@ -732,6 +755,11 @@ export default function App() {
               classes={availableClasses}
               docs={activeData.import?.docs ?? []}
               labelsSource={activeData.import?.labelsSource ?? null}
+            />
+            <LocalServicePanel
+              images={activeData.import?.images ?? []}
+              classes={availableClasses}
+              imageUrls={imageUrls}
             />
           </>
         ) : (

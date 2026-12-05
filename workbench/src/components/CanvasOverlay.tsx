@@ -49,8 +49,8 @@ export default function CanvasOverlay(props: Props) {
 
     for (const b of props.boxes) {
       const selected = b.id === props.selectedBoxId
-      ctx.strokeStyle = selected ? '#2563eb' : '#00b894'
-      ctx.fillStyle = selected ? '#2563eb' : '#00b894'
+      ctx.strokeStyle = selected ? '#7ce0b5' : '#5fd0a0'
+      ctx.fillStyle = selected ? '#7ce0b5' : '#5fd0a0'
       ctx.lineWidth = selected ? 3 : 2
       ctx.strokeRect(b.x * size.w, b.y * size.h, b.w * size.w, b.h * size.h)
       ctx.fillText(b.label, b.x * size.w + 3, Math.max(14, b.y * size.h - 3))
