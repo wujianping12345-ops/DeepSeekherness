@@ -125,7 +125,7 @@ export default function YoloPanel(props: Props) {
         <div className="annot-block">
           <div className="annot-block-title">本机模型与类别</div>
           <div className="ai-settings">
-            <input value={modelFile} onChange={(e) => setModelFile(e.target.value)} placeholder="best.pt 或 *.onnx（文件名）" />
+            <input value={modelFile} onChange={(e) => { setModelFile(e.target.value); setModelFileInfo(null) }} placeholder="best.pt 或 *.onnx（文件名）" />
             <button className="btn" onClick={() => modelFileInputRef.current?.click()}>
               {modelFileInfo ? '重新导入模型' : '导入模型文件'}
             </button>
