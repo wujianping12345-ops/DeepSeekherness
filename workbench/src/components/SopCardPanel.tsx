@@ -21,13 +21,11 @@ import {
 interface Props {
   draft: SopCardDraft | null
   confirmed: SopCardDraft | null
-  open: boolean
   keyframes: Keyframe[]
   images: ImportedImage[]
   imageUrls: Record<string, string>
   videoRef: React.RefObject<HTMLVideoElement | null>
   videoReady: boolean
-  onToggleOpen: () => void
   onUpdate: (next: SopCardDraft) => void
   onConfirm: () => void
   onDiscard: () => void
@@ -179,44 +177,11 @@ export default function SopCardPanel(props: Props) {
     setFeedback('已标记为确认版本，后续修改会生成新草稿等待再次确认。')
   }
 
-  if (!props.open) {
-    return (
-      <section className="panel sop-card-panel">
-        <div className="panel-header">
-          <h2>SOP 工艺卡</h2>
-          <div className="panel-actions">
-            <span className="hint">
-              {confirmed ? `已确认版本 ${confirmed.version || '—'}` : '尚无确认版本'}
-            </span>
-            <button
-              className="btn"
-              onClick={props.onToggleOpen}
-              disabled={!draft && !confirmed}
-              title={draft || confirmed ? '打开工艺卡' : '先在 SOP 表格填写步骤'}
-            >
-              打开工艺卡
-            </button>
-          </div>
-        </div>
-        {!draft && !confirmed && (
-          <p className="muted">
-            在 SOP 步骤中填写内容后，点击上方 SOP 面板的「生成 SOP 工艺卡」创建草稿。
-          </p>
-        )}
-      </section>
-    )
-  }
-
   if (!draft) {
     return (
       <section className="panel sop-card-panel">
         <div className="panel-header">
           <h2>SOP 工艺卡</h2>
-          <div className="panel-actions">
-            <button className="btn" onClick={props.onToggleOpen}>
-              收起
-            </button>
-          </div>
         </div>
         {confirmed ? (
           <div>
@@ -224,7 +189,9 @@ export default function SopCardPanel(props: Props) {
             <ConfirmedView draft={confirmed} />
           </div>
         ) : (
-          <p className="muted">尚未生成工艺卡。请先填写 SOP 步骤。</p>
+          <p className="muted">
+            尚未生成工艺卡。请回到工作台，在 SOP 步骤中填写内容后点击「生成 SOP 工艺卡」创建草稿。
+          </p>
         )}
       </section>
     )
@@ -252,9 +219,6 @@ export default function SopCardPanel(props: Props) {
           >
             {draft.confirmed ? `已确认 · ${draft.version || '—'}` : '草稿'}
           </span>
-          <button className="btn" onClick={props.onToggleOpen}>
-            收起
-          </button>
         </div>
       </div>
 
