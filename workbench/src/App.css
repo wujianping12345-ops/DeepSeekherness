@@ -463,6 +463,31 @@ body {
   color: var(--text);
 }
 
+/* 视频 / 示范图 显示模式切换 */
+.seg-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.seg-toggle .btn {
+  border: none;
+  border-radius: 0;
+  background: var(--surface);
+}
+
+.seg-toggle .btn + .btn {
+  border-left: 1px solid var(--border);
+}
+
+.seg-toggle .btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 /* ---------- SOP 列表 ---------- */
 .sop-list,
 .kf-list {
@@ -998,6 +1023,16 @@ body {
   border: 1px solid var(--border);
   border-radius: 4px;
   background: #000;
+}
+
+.thumb-link {
+  display: block;
+  line-height: 0;
+}
+
+.thumb-link:hover img {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border);
 }
 
 .thumb-placeholder {

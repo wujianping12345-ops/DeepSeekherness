@@ -220,7 +220,15 @@ export default function AnnotationPanel(props: Props) {
                 {props.exportResult.items.map((it) => (
                   <li key={it.filename} className="export-thumb">
                     {it.thumbnailUrl ? (
-                      <img src={it.thumbnailUrl} alt={it.filename} title={it.filename} />
+                      <a
+                        className="thumb-link"
+                        href={it.thumbnailUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={`查看原图：${it.filename}`}
+                      >
+                        <img src={it.thumbnailUrl} alt={it.filename} />
+                      </a>
                     ) : (
                       <div className="thumb-placeholder">?</div>
                     )}
@@ -233,6 +241,7 @@ export default function AnnotationPanel(props: Props) {
                   </li>
                 ))}
               </ul>
+              <p className="hint">点击缩略图可查看原图。</p>
             </div>
           )}
         </div>

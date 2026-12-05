@@ -152,13 +152,24 @@ export function buildLabelsText(classes: string[]): string {
   return classes.join('\n') + (classes.length > 0 ? '\n' : '')
 }
 
-/** 关键帧 TSV：时间（秒）+ 备注 */
+/** 关键帧 TSV：文件名 + 时间（秒）+ 备注 */
 export function buildKeyframesTsv(keyframes: Keyframe[]): string {
   const rows = keyframes
     .slice()
     .sort((a, b) => a.time - b.time)
-    .map((k) => `${k.time}\t${k.note ?? ''}`)
-  return `时间\t备注\n${rows.join('\n')}${rows.length > 0 ? '\n' : ''}`
+    .map((k) => `${frameFilename(k.time)}\t${k.time}\t${k.note ?? ''}`)
+  return `文件名\t时间\t备注\n${rows.join('\n')}${rows.length > 0 ? '\n' : ''}`
+}
+
+/** 关键帧 TSV 文件名：keyframes_<工位>_<SKU>.tsv，工位/SKU 均为空时回退 keyframes.tsv */
+export function keyframesTsvFilename(station: string, sku: string): string {
+  const sanitize = (s: string) =>
+    s
+      .trim()
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+  const parts = [sanitize(station), sanitize(sku)].filter(Boolean)
+  return parts.length > 0 ? `keyframes_${parts.join('_')}.tsv` : 'keyframes.tsv'
 }
 
 /** 读取图片自然尺寸 */
@@ -293,6 +304,7 @@ async function exportToDirectoryImpl(
   video: HTMLVideoElement,
   plan: ExportPlan,
   keyframes: Keyframe[],
+  tsvName: string,
 ): Promise<ExportResult> {
   const w = window as WindowWithFs
   if (!w.showDirectoryPicker) throw new Error('当前浏览器不支持写入目录，请改用导出 ZIP。')
@@ -324,7 +336,7 @@ async function exportToDirectoryImpl(
   }
 
   await writeToDirectory(root, ['example', 'labels.txt'], new Blob([buildLabelsText(plan.classes)], { type: 'text/plain' }))
-  await writeToDirectory(root, ['example', '关键帧.tsv'], new Blob([buildKeyframesTsv(keyframes)], { type: 'text/tab-separated-values' }))
+  await writeToDirectory(root, ['example', tsvName], new Blob([buildKeyframesTsv(keyframes)], { type: 'text/tab-separated-values' }))
 
   return { target: root.name, newCount, reuseCount, items }
 }
@@ -333,6 +345,7 @@ async function exportToZipImpl(
   video: HTMLVideoElement,
   plan: ExportPlan,
   keyframes: Keyframe[],
+  tsvName: string,
 ): Promise<ExportResult> {
   const { default: JSZip } = await import('jszip')
   const zip = new JSZip()
@@ -363,7 +376,7 @@ async function exportToZipImpl(
   }
 
   zip.file('example/labels.txt', buildLabelsText(plan.classes))
-  zip.file('example/关键帧.tsv', buildKeyframesTsv(keyframes))
+  zip.file(`example/${tsvName}`, buildKeyframesTsv(keyframes))
 
   const blob = await zip.generateAsync({ type: 'blob' })
   const url = URL.createObjectURL(blob)
@@ -378,13 +391,14 @@ async function exportToZipImpl(
   return { target: 'example.zip', newCount, reuseCount, items }
 }
 
-/** 导出：mode = directory | zip */
+/** 导出：mode = directory | zip；tsvName 为关键帧 TSV 文件名 */
 export async function exportAnnotations(
   mode: 'directory' | 'zip',
   video: HTMLVideoElement,
   plan: ExportPlan,
   keyframes: Keyframe[],
+  tsvName = 'keyframes.tsv',
 ): Promise<ExportResult> {
-  if (mode === 'directory') return exportToDirectoryImpl(video, plan, keyframes)
-  return exportToZipImpl(video, plan, keyframes)
+  if (mode === 'directory') return exportToDirectoryImpl(video, plan, keyframes, tsvName)
+  return exportToZipImpl(video, plan, keyframes, tsvName)
 }
