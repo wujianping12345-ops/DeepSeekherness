@@ -112,12 +112,14 @@ export function filterNearExamples(times: number[], exampleTimes: number[], eps:
 }
 
 /** 运行全量 YOLO（模拟）：扫描 → 检测 → 置信度过滤 → NMS → 按类计数 → 同帧多类框 */
-export function runYolo(
+export async function runYolo(
   keyframes: Keyframe[],
   classes: string[],
   plan: ClassPlan[],
   params: YoloParams,
-): { frames: YoloFrame[]; progress: Map<string, ProgressEntry>; totalDetections: number } {
+  opts?: { signal?: AbortSignal },
+): Promise<{ frames: YoloFrame[]; progress: Map<string, ProgressEntry>; totalDetections: number; aborted: boolean }> {
+  const signal = opts?.signal
   const maxTime = keyframes.length > 0 ? Math.max(...keyframes.map((k) => k.time)) : 10
   const times = scanTimes(maxTime, params.scanStep, DEFAULT_FPS)
   const exampleTimes = keyframes.map((k) => k.time)
@@ -128,8 +130,14 @@ export function runYolo(
 
   const frames: YoloFrame[] = []
   let totalDetections = 0
+  let aborted = false
 
-  kept.forEach((t, i) => {
+  for (let i = 0; i < kept.length; i++) {
+    if (signal?.aborted) {
+      aborted = true
+      break
+    }
+    const t = kept[i]
     const dets = mockDetect(i + 1, classes)
     const filtered = filterByConfidence(dets, params.confidence)
     const nmsed = applyNms(filtered, params.nmsIoU)
@@ -145,14 +153,16 @@ export function runYolo(
     if (keptDets.length > 0) {
       frames.push({ id: createId(), frameIndex: i + 1, time: t, detections: keptDets, selected: true })
     }
-  })
+    // 让出事件循环，使「停止」按钮能及时响应
+    await new Promise((r) => setTimeout(r, 0))
+  }
 
   const progress = new Map<string, ProgressEntry>()
   for (const c of classes) {
     progress.set(c, { target: target.get(c) ?? 0, got: got.get(c) ?? 0 })
   }
 
-  return { frames, progress, totalDetections }
+  return { frames, progress, totalDetections, aborted }
 }
 
 /** 帧时间 → JPG 文件名（与第 2 阶段一致：MM_SS.jpg） */

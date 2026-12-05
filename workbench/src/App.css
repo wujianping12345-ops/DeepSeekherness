@@ -1321,3 +1321,41 @@ body {
 .ai-settings input[type='number'] {
   width: 70px;
 }
+
+/* ---------- 按类别框内裁剪画廊 ---------- */
+.box-gallery-group {
+  margin-bottom: 10px;
+}
+.box-gallery-title {
+  font-size: 12px;
+  color: var(--muted, #8aa);
+  margin-bottom: 6px;
+}
+.box-gallery-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.box-gallery-item {
+  display: block;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 1px solid var(--border, #2a3);
+  border-radius: 6px;
+  background: #0c1210;
+}
+.box-gallery-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.box-gallery-ph {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted, #8aa);
+}

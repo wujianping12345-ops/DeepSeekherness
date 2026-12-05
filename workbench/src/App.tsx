@@ -746,6 +746,7 @@ export default function App() {
             <YoloPanel
               keyframes={activeData.keyframes}
               classes={availableClasses}
+              videoRef={videoRef}
             />
             <DeliveryPanel
               station={activeProject.station}
@@ -755,6 +756,7 @@ export default function App() {
               classes={availableClasses}
               docs={activeData.import?.docs ?? []}
               labelsSource={activeData.import?.labelsSource ?? null}
+              sops={activeData.sops}
             />
             <LocalServicePanel
               images={activeData.import?.images ?? []}
