@@ -105,7 +105,7 @@ export default function AnnotationPanel(props: Props) {
     <section className="panel">
       <div className="panel-header">
         <h2>标注与导出</h2>
-        <span className="hint">暂停视频后拖动绘制；播放时收起画框层</span>
+        <span className="hint">暂停后可画框、选中、移动与缩放；播放时收起画框层</span>
       </div>
 
       <div className="annot-grid">
@@ -143,7 +143,7 @@ export default function AnnotationPanel(props: Props) {
           {boxes.length === 0 ? (
             <p className="muted">
               {props.selectedKeyframe
-                ? '暂停视频后，在画面上拖动绘制矩形；同一帧可画多个框。'
+                ? '暂停视频后，在画面上拖动绘制矩形；点击框可选中、拖动移动或拖四角缩放。'
                 : '选择关键帧后可在此查看与编辑该帧的标注框。'}
             </p>
           ) : (

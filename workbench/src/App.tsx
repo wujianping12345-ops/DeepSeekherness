@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Box, Project, ProjectData, SopCardDraft } from './types'
+import type { AppState, Box, ImportedImage, Project, ProjectData, SopCardDraft } from './types'
 import { createId, loadState, saveState } from './storage'
 import { moveItem } from './utils'
 import { generateCardDraft } from './sopCard'
 import type { ScanResult } from './projectImport'
-import { exportAnnotations, keyframesTsvFilename, planExport, parseVocXml } from './export'
+import { captureFrame, exportAnnotations, frameFilename, keyframesTsvFilename, planExport, parseVocXml } from './export'
 import type { ExportResult } from './export'
 import Sidebar from './components/Sidebar'
 import VideoPanel from './components/VideoPanel'
@@ -324,6 +324,27 @@ export default function App() {
         ),
       }))
       setSelectedBoxId((prev) => (prev === boxId ? null : prev))
+    },
+    [activeProject, selectedKeyframeId, patchProjectData],
+  )
+
+  // 移动 / 缩放已有框：回写归一化矩形
+  const changeBoxRect = useCallback(
+    (boxId: string, rect: { x: number; y: number; w: number; h: number }) => {
+      if (!activeProject || !selectedKeyframeId) return
+      patchProjectData(activeProject.id, (d) => ({
+        ...d,
+        keyframes: d.keyframes.map((k) =>
+          k.id === selectedKeyframeId
+            ? {
+                ...k,
+                boxes: (k.boxes ?? []).map((b) =>
+                  b.id === boxId ? { ...b, ...rect } : b,
+                ),
+              }
+            : k,
+        ),
+      }))
     },
     [activeProject, selectedKeyframeId, patchProjectData],
   )
@@ -652,6 +673,42 @@ export default function App() {
     [activeProject, activeData.import?.images, patchProjectData],
   )
 
+  // 标注预览：捕获当前关键帧与标注框，生成预览图并自动载入图片编辑器
+  const captureFramePreview = useCallback(async () => {
+    const video = videoRef.current
+    if (!activeProject || !video || !videoStatus.ready || !selectedKeyframe) return null
+    const boxes = selectedKeyframe.boxes ?? []
+    const blob = await captureFrame(video, selectedKeyframe.time, boxes)
+    if (!blob) return null
+    const url = URL.createObjectURL(blob)
+    const name = frameFilename(selectedKeyframe.time)
+    const existing = (activeData.import?.images ?? []).find((i) => i.name === name)
+    const imageId = existing?.id ?? createId()
+    const image: ImportedImage = {
+      id: imageId,
+      name,
+      relativePath: `example/jpg/${name}`,
+      hasXml: boxes.length > 0,
+      time: selectedKeyframe.time,
+      ...(boxes.length > 0 ? { boxes } : {}),
+    }
+    patchProjectData(activeProject.id, (d) => {
+      const prev = d.import?.images ?? []
+      const idx = prev.findIndex((i) => i.name === name)
+      const nextImages =
+        idx >= 0 ? prev.map((i, i2) => (i2 === idx ? image : i)) : [...prev, image]
+      return {
+        ...d,
+        import: {
+          ...(d.import ?? { dirName: '', images: [], labels: [], labelsSource: null, docs: [], importedAt: Date.now() }),
+          images: nextImages,
+        },
+      }
+    })
+    setImageUrls((prev) => ({ ...prev, [imageId]: url }))
+    return { url, name, boxCount: boxes.length }
+  }, [activeProject, activeData.import?.images, videoStatus.ready, selectedKeyframe, patchProjectData])
+
   // 非输入区域按 S 记录当前帧
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -781,6 +838,10 @@ export default function App() {
                 selectedBoxId={selectedBoxId}
                 onSelectBox={selectBox}
                 onAddBox={addBox}
+                onChangeBox={changeBoxRect}
+                onDeleteBox={deleteBox}
+                onCapturePreview={captureFramePreview}
+                hasSelectedKeyframe={!!selectedKeyframe}
                 images={activeData.import?.images ?? []}
                 imageUrls={imageUrls}
               />
