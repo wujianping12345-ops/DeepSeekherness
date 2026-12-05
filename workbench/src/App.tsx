@@ -23,6 +23,8 @@ import DeliveryPanel from './components/DeliveryPanel'
 import LocalServicePanel from './components/LocalServicePanel'
 import './App.css'
 
+type View = 'workbench' | 'sopCard' | 'ai' | 'yolo'
+
 function projectLabel(p: Project): string {
   const parts = [p.station, p.sku].filter(Boolean)
   return parts.join(' / ') || '未命名项目'
@@ -39,7 +41,7 @@ export default function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
-  const [cardOpen, setCardOpen] = useState(false)
+  const [view, setView] = useState<View>('workbench')
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -188,6 +190,14 @@ export default function App() {
     if (!video) return
     video.currentTime = time
   }, [])
+
+  const jumpToVideo = useCallback(
+    (time: number) => {
+      setView('workbench')
+      jumpToTime(time)
+    },
+    [jumpToTime],
+  )
 
   const moveKeyframe = useCallback(
     (projectId: string, keyframeId: string, dir: -1 | 1) => {
@@ -424,7 +434,7 @@ export default function App() {
     if (!activeProject) return
     const existing = activeData.sopCard?.draft
     if (existing) {
-      setCardOpen(true)
+      setView('sopCard')
       return
     }
     const draft = generateCardDraft(activeProject, activeData)
@@ -432,7 +442,7 @@ export default function App() {
       ...d,
       sopCard: { ...(d.sopCard ?? { draft: null, confirmed: null }), draft },
     }))
-    setCardOpen(true)
+    setView('sopCard')
   }, [activeProject, activeData, patchProjectData])
 
   const updateCard = useCallback(
@@ -475,7 +485,7 @@ export default function App() {
     setSelectedBoxId(null)
     setExportResult(null)
     setExportError(null)
-    setCardOpen(false)
+    setView('workbench')
   }, [state.activeProjectId])
 
   // 当前类别为空时默认取第一个可用类别
@@ -677,6 +687,7 @@ export default function App() {
   // 非输入区域按 S 记录当前帧
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (view !== 'workbench') return
       if (e.key.toLowerCase() !== 's') return
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const target = e.target as HTMLElement | null
@@ -693,11 +704,12 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [markCurrentFrame])
+  }, [view, markCurrentFrame])
 
   // 画框快捷键：方向键步进、空格播放/暂停、Delete 删除选中框
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (view !== 'workbench') return
       const target = e.target as HTMLElement | null
       if (
         target &&
@@ -729,7 +741,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [videoStatus.ready, selectedBoxId, deleteBox])
+  }, [view, videoStatus.ready, selectedBoxId, deleteBox])
 
   return (
     <div className="app">
@@ -755,141 +767,180 @@ export default function App() {
                 </p>
               </div>
             </header>
-            <ImportPanel
-              importData={activeData.import ?? null}
-              station={activeProject.station}
-              sku={activeProject.sku}
-              feedback={importFeedback}
-              onImported={handleImported}
-            />
-            <StagePanel
-              views={stageViews}
-              onConfirm={confirmStage}
-              onNoteChange={updateStageNote}
-            />
-            <VideoPanel
-              videoRef={videoRef}
-              onStatusChange={setVideoStatus}
-              boxes={selectedKeyframe?.boxes ?? []}
-              selectedBoxId={selectedBoxId}
-              onSelectBox={selectBox}
-              onAddBox={addBox}
-              images={activeData.import?.images ?? []}
-              imageUrls={imageUrls}
-            />
-            <SopPanel
-              sops={activeData.sops}
-              projectLabel={projectLabel(activeProject)}
-              onAddStep={() => addSopStep(activeProject.id)}
-              onChangeText={(stepId, text) =>
-                updateSopStep(activeProject.id, stepId, text)
-              }
-              onMove={(stepId, dir) => moveSopStep(activeProject.id, stepId, dir)}
-              onReorder={(from, to) => reorderSops(activeProject.id, from, to)}
-              onRemove={(stepId) => removeSopStep(activeProject.id, stepId)}
-              onGenerateCard={generateCard}
-            />
-            <PartNameReviewPanel
-              keyframes={activeData.keyframes}
-              images={activeData.import?.images ?? []}
-              imageUrls={imageUrls}
-              videoRef={videoRef}
-              videoReady={videoStatus.ready}
-              onRename={(oldName, newName) => renamePartName(oldName, newName)}
-              onJump={jumpToTime}
-            />
-            <SopCardPanel
-              draft={activeData.sopCard?.draft ?? null}
-              confirmed={activeData.sopCard?.confirmed ?? null}
-              open={cardOpen}
-              keyframes={activeData.keyframes}
-              images={activeData.import?.images ?? []}
-              imageUrls={imageUrls}
-              videoRef={videoRef}
-              videoReady={videoStatus.ready}
-              onToggleOpen={() => setCardOpen((v) => !v)}
-              onUpdate={updateCard}
-              onConfirm={confirmCard}
-              onDiscard={discardCard}
-              onJump={jumpToTime}
-            />
-            <KeyframePanel
-              keyframes={activeData.keyframes}
-              sops={activeData.sops}
-              videoReady={videoStatus.ready}
-              selectedKeyframeId={selectedKeyframeId}
-              onMarkCurrentFrame={markCurrentFrame}
-              onJump={jumpToTime}
-              onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
-              onReorder={(from, to) => reorderKeyframes(activeProject.id, from, to)}
-              onRemove={(id) => removeKeyframe(activeProject.id, id)}
-              onAssociate={(id, sopStepId) =>
-                associateKeyframe(activeProject.id, id, sopStepId)
-              }
-              onSelectKeyframe={selectKeyframe}
-            />
-            <AnnotationPanel
-              classes={projectClasses}
-              availableClasses={availableClasses}
-              selectedKeyframe={selectedKeyframe}
-              selectedBoxId={selectedBoxId}
-              currentLabel={currentLabel}
-              videoReady={videoStatus.ready}
-              hasKeyframes={activeData.keyframes.length > 0}
-              exporting={exporting}
-              exportResult={exportResult}
-              exportError={exportError}
-              onCurrentLabelChange={setCurrentLabel}
-              onCreateClass={createClass}
-              onRenameClass={renameClass}
-              onDeleteClass={deleteClass}
-              onSelectBox={selectBox}
-              onChangeBoxLabel={changeBoxLabel}
-              onDeleteBox={deleteBox}
-              onJump={jumpToTime}
-              onExport={handleExport}
-            />
-            <ImageEditorPanel
-              images={activeData.import?.images ?? []}
-              imageUrls={imageUrls}
-              classes={projectClasses}
-              history={historyClasses}
-              importLabels={importLabels}
-              sops={activeData.sops}
-              onSaveImage={saveImageBoxes}
-              onCreateClass={createClass}
-              onLoadImages={loadEditorImages}
-            />
-            <AiPanel
-              station={activeProject.station}
-              sku={activeProject.sku}
-              sops={activeData.sops}
-              keyframes={activeData.keyframes}
-              images={activeData.import?.images ?? []}
-              classes={availableClasses}
-              imageUrls={imageUrls}
-              videoRef={videoRef}
-            />
-            <YoloPanel
-              keyframes={activeData.keyframes}
-              classes={availableClasses}
-              videoRef={videoRef}
-            />
-            <DeliveryPanel
-              station={activeProject.station}
-              sku={activeProject.sku}
-              images={activeData.import?.images ?? []}
-              keyframes={activeData.keyframes}
-              classes={availableClasses}
-              docs={activeData.import?.docs ?? []}
-              labelsSource={activeData.import?.labelsSource ?? null}
-              sops={activeData.sops}
-            />
-            <LocalServicePanel
-              images={activeData.import?.images ?? []}
-              classes={availableClasses}
-              imageUrls={imageUrls}
-            />
+            <nav className="view-nav" aria-label="功能视图">
+              <button
+                className={view === 'workbench' ? 'active' : ''}
+                onClick={() => setView('workbench')}
+              >
+                工作台
+              </button>
+              <button
+                className={view === 'sopCard' ? 'active' : ''}
+                onClick={() => setView('sopCard')}
+              >
+                SOP 工艺卡
+              </button>
+              <button
+                className={view === 'ai' ? 'active' : ''}
+                onClick={() => setView('ai')}
+              >
+                第一轮 AI 标注
+              </button>
+              <button
+                className={view === 'yolo' ? 'active' : ''}
+                onClick={() => setView('yolo')}
+              >
+                全量 YOLO
+              </button>
+            </nav>
+            <div
+              className="video-holder"
+              style={view === 'workbench' ? undefined : { display: 'none' }}
+            >
+              <VideoPanel
+                videoRef={videoRef}
+                onStatusChange={setVideoStatus}
+                boxes={selectedKeyframe?.boxes ?? []}
+                selectedBoxId={selectedBoxId}
+                onSelectBox={selectBox}
+                onAddBox={addBox}
+                images={activeData.import?.images ?? []}
+                imageUrls={imageUrls}
+              />
+            </div>
+            {view === 'workbench' && (
+              <>
+                <ImportPanel
+                  importData={activeData.import ?? null}
+                  station={activeProject.station}
+                  sku={activeProject.sku}
+                  feedback={importFeedback}
+                  onImported={handleImported}
+                />
+                <StagePanel
+                  views={stageViews}
+                  onConfirm={confirmStage}
+                  onNoteChange={updateStageNote}
+                />
+                <SopPanel
+                  sops={activeData.sops}
+                  projectLabel={projectLabel(activeProject)}
+                  onAddStep={() => addSopStep(activeProject.id)}
+                  onChangeText={(stepId, text) =>
+                    updateSopStep(activeProject.id, stepId, text)
+                  }
+                  onMove={(stepId, dir) => moveSopStep(activeProject.id, stepId, dir)}
+                  onReorder={(from, to) => reorderSops(activeProject.id, from, to)}
+                  onRemove={(stepId) => removeSopStep(activeProject.id, stepId)}
+                  onGenerateCard={generateCard}
+                />
+                <PartNameReviewPanel
+                  keyframes={activeData.keyframes}
+                  images={activeData.import?.images ?? []}
+                  imageUrls={imageUrls}
+                  videoRef={videoRef}
+                  videoReady={videoStatus.ready}
+                  onRename={(oldName, newName) => renamePartName(oldName, newName)}
+                  onJump={jumpToTime}
+                />
+                <KeyframePanel
+                  keyframes={activeData.keyframes}
+                  sops={activeData.sops}
+                  videoReady={videoStatus.ready}
+                  selectedKeyframeId={selectedKeyframeId}
+                  onMarkCurrentFrame={markCurrentFrame}
+                  onJump={jumpToTime}
+                  onMove={(id, dir) => moveKeyframe(activeProject.id, id, dir)}
+                  onReorder={(from, to) => reorderKeyframes(activeProject.id, from, to)}
+                  onRemove={(id) => removeKeyframe(activeProject.id, id)}
+                  onAssociate={(id, sopStepId) =>
+                    associateKeyframe(activeProject.id, id, sopStepId)
+                  }
+                  onSelectKeyframe={selectKeyframe}
+                />
+                <AnnotationPanel
+                  classes={projectClasses}
+                  availableClasses={availableClasses}
+                  selectedKeyframe={selectedKeyframe}
+                  selectedBoxId={selectedBoxId}
+                  currentLabel={currentLabel}
+                  videoReady={videoStatus.ready}
+                  hasKeyframes={activeData.keyframes.length > 0}
+                  exporting={exporting}
+                  exportResult={exportResult}
+                  exportError={exportError}
+                  onCurrentLabelChange={setCurrentLabel}
+                  onCreateClass={createClass}
+                  onRenameClass={renameClass}
+                  onDeleteClass={deleteClass}
+                  onSelectBox={selectBox}
+                  onChangeBoxLabel={changeBoxLabel}
+                  onDeleteBox={deleteBox}
+                  onJump={jumpToTime}
+                  onExport={handleExport}
+                />
+                <ImageEditorPanel
+                  images={activeData.import?.images ?? []}
+                  imageUrls={imageUrls}
+                  classes={projectClasses}
+                  history={historyClasses}
+                  importLabels={importLabels}
+                  sops={activeData.sops}
+                  onSaveImage={saveImageBoxes}
+                  onCreateClass={createClass}
+                  onLoadImages={loadEditorImages}
+                />
+                <DeliveryPanel
+                  station={activeProject.station}
+                  sku={activeProject.sku}
+                  images={activeData.import?.images ?? []}
+                  keyframes={activeData.keyframes}
+                  classes={availableClasses}
+                  docs={activeData.import?.docs ?? []}
+                  labelsSource={activeData.import?.labelsSource ?? null}
+                  sops={activeData.sops}
+                />
+                <LocalServicePanel
+                  images={activeData.import?.images ?? []}
+                  classes={availableClasses}
+                  imageUrls={imageUrls}
+                />
+              </>
+            )}
+            {view === 'sopCard' && (
+              <SopCardPanel
+                draft={activeData.sopCard?.draft ?? null}
+                confirmed={activeData.sopCard?.confirmed ?? null}
+                keyframes={activeData.keyframes}
+                images={activeData.import?.images ?? []}
+                imageUrls={imageUrls}
+                videoRef={videoRef}
+                videoReady={videoStatus.ready}
+                onUpdate={updateCard}
+                onConfirm={confirmCard}
+                onDiscard={discardCard}
+                onJump={jumpToVideo}
+              />
+            )}
+            {view === 'ai' && (
+              <AiPanel
+                station={activeProject.station}
+                sku={activeProject.sku}
+                sops={activeData.sops}
+                keyframes={activeData.keyframes}
+                images={activeData.import?.images ?? []}
+                classes={availableClasses}
+                imageUrls={imageUrls}
+                videoRef={videoRef}
+              />
+            )}
+            {view === 'yolo' && (
+              <YoloPanel
+                keyframes={activeData.keyframes}
+                classes={availableClasses}
+                videoRef={videoRef}
+              />
+            )}
           </>
         ) : (
           <div className="empty-state">
