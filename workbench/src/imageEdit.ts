@@ -41,3 +41,33 @@ export function clampBox(b: { x: number; y: number; w: number; h: number }): {
   h = Math.max(0, Math.min(1 - y, h))
   return { x, y, w, h }
 }
+
+/** 从图片 URL 裁剪归一化框区域，返回 JPEG 缩略图 data URL */
+export async function cropBoxRegion(
+  url: string,
+  box: { x: number; y: number; w: number; h: number },
+  maxDim = 160,
+): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('图片加载失败'))
+    el.src = url
+  })
+  const clamped = clampBox(box)
+  const sx = clamped.x * img.naturalWidth
+  const sy = clamped.y * img.naturalHeight
+  const sw = clamped.w * img.naturalWidth
+  const sh = clamped.h * img.naturalHeight
+  if (sw < 1 || sh < 1) throw new Error('裁剪区域过小')
+  const scale = Math.min(1, maxDim / Math.max(sw, sh))
+  const cw = Math.max(1, Math.round(sw * scale))
+  const ch = Math.max(1, Math.round(sh * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = cw
+  canvas.height = ch
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('无法创建画布')
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch)
+  return canvas.toDataURL('image/jpeg', 0.85)
+}

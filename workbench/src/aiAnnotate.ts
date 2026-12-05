@@ -46,6 +46,14 @@ export interface ClassPlan {
   target: number
 }
 
+/** 归一化目标框（0..1，相对整图宽高） */
+export interface NormalizedBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export interface Candidate {
   id: string
   frameIndex: number
@@ -58,6 +66,8 @@ export interface Candidate {
   motion: number
   selected: boolean
   resultClass: string | null
+  /** 模型返回的目标框（归一化）；缺失表示模型未输出框 */
+  boxes?: NormalizedBox[]
 }
 
 export interface ProgressEntry {
@@ -194,7 +204,7 @@ async function chatCompletion(
   model: string,
   apiKey: string,
   messages: unknown[],
-  opts?: { maxTokens?: number; jsonMode?: boolean },
+  opts?: { maxTokens?: number; jsonMode?: boolean; signal?: AbortSignal },
 ): Promise<{ content: string; usage: ChatUsage }> {
   const url = baseUrl.replace(/\/+$/, '') + '/chat/completions'
   const body: Record<string, unknown> = {
@@ -212,8 +222,10 @@ async function chatCompletion(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(body),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
     })
   } catch (e) {
+    if (opts?.signal?.aborted) throw new DOMException('已取消', 'AbortError')
     throw new Error(`网络请求失败：${(e as Error).message}`)
   }
   if (!res.ok) {
@@ -263,16 +275,40 @@ export async function testDeepSeekConnection(
   }
 }
 
-/** 解析分类 JSON：{"class":"类别"} 或 {"class":null} */
-function parseClassJson(content: string): string | null {
+/** 解析分类 + 目标框 JSON：{"class":"类别","boxes":[{"x":0.1,"y":0.2,"w":0.3,"h":0.4}]} */
+function parseClassifyJson(content: string): { cls: string | null; boxes: NormalizedBox[] } {
+  const empty = { cls: null, boxes: [] as NormalizedBox[] }
   try {
     const m = content.match(/\{[\s\S]*\}/)
-    if (!m) return null
-    const obj = JSON.parse(m[0]) as { class?: unknown }
-    if (obj && typeof obj.class === 'string' && obj.class.trim()) return obj.class.trim()
-    return null
+    if (!m) return empty
+    const obj = JSON.parse(m[0]) as { class?: unknown; boxes?: unknown }
+    const cls =
+      obj && typeof obj.class === 'string' && obj.class.trim() ? obj.class.trim() : null
+    const boxes: NormalizedBox[] = []
+    if (Array.isArray(obj?.boxes)) {
+      for (const raw of obj.boxes as unknown[]) {
+        const b = raw as { x?: unknown; y?: unknown; w?: unknown; h?: unknown }
+        const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN)
+        const x = num(b?.x)
+        const y = num(b?.y)
+        const w = num(b?.w)
+        const h = num(b?.h)
+        if ([x, y, w, h].some(Number.isNaN)) continue
+        // 归一化坐标钳制到 0..1，过滤退化框
+        const clamped = {
+          x: Math.max(0, Math.min(1, x)),
+          y: Math.max(0, Math.min(1, y)),
+          w: Math.max(0, Math.min(1, w)),
+          h: Math.max(0, Math.min(1, h)),
+        }
+        if (clamped.w <= 0 || clamped.h <= 0) continue
+        if (clamped.x + clamped.w > 1.001 || clamped.y + clamped.h > 1.001) continue
+        boxes.push(clamped)
+      }
+    }
+    return { cls, boxes }
   } catch {
-    return null
+    return empty
   }
 }
 
@@ -353,7 +389,7 @@ export async function videoFrameToJpegDataUrl(
   return toJpegDataUrl(video, maxDim)
 }
 
-/** 单帧分类：把画面发给视觉模型，返回类别（不属于列表或失败返回 null） */
+/** 单帧分类：把画面发给视觉模型，返回类别 + 归一化目标框（不属于列表或失败返回 null） */
 async function classifyFrame(
   baseUrl: string,
   model: string,
@@ -361,15 +397,17 @@ async function classifyFrame(
   dataUrl: string,
   classes: string[],
   sops: string[],
-): Promise<{ cls: string | null; usage: ChatUsage }> {
+  signal?: AbortSignal,
+): Promise<{ cls: string | null; boxes: NormalizedBox[]; usage: ChatUsage }> {
   const system =
-    '你是工业视频质检标注助手。根据画面内容判断该帧属于哪个 SOP 步骤类别。' +
-    '只输出 JSON：{"class":"<类别>"}；若都不匹配输出 {"class":null}。' +
-    '类别必须从给定列表中选，不得自造。'
+    '你是工业视频质检标注助手。根据画面内容判断该帧属于哪个 SOP 步骤类别，并给出目标对象的边界框。' +
+    '只输出 JSON：{"class":"<类别>","boxes":[{"x":0.1,"y":0.2,"w":0.3,"h":0.4}]}。' +
+    'class 必须从给定列表中选择，若都不匹配输出 {"class":null,"boxes":[]}，不得自造类别。' +
+    'boxes 为归一化坐标（0~1，相对整图宽高），x/y 为左上角、w/h 为宽高；同一帧可有多个目标框。'
   const userText = [
     `候选类别：${classes.length ? classes.join('、') : '（无）'}`,
     `SOP 步骤：${sops.length ? sops.join('；') : '（无）'}`,
-    '请判断下面这张画面属于哪个类别，并只输出 JSON。',
+    '请判断下面这张画面属于哪个类别，标出目标对象边界框，并只输出 JSON。',
   ].join('\n')
   const messages = [
     { role: 'system', content: system },
@@ -383,10 +421,12 @@ async function classifyFrame(
   ]
   const res = await chatCompletion(baseUrl, model, apiKey, messages, {
     jsonMode: true,
-    maxTokens: 128,
+    maxTokens: 512,
+    signal,
   })
-  const cls = parseClassJson(res.content)
-  return { cls: cls && classes.includes(cls) ? cls : null, usage: res.usage }
+  const parsed = parseClassifyJson(res.content)
+  const cls = parsed.cls && classes.includes(parsed.cls) ? parsed.cls : null
+  return { cls, boxes: cls ? parsed.boxes : [], usage: res.usage }
 }
 
 export interface RunAnnotationOptions {
@@ -399,6 +439,8 @@ export interface RunAnnotationOptions {
   /** 为候选获取 JPEG data URL（图片或视频帧），返回 null 表示无法获取画面 */
   getFrame: (cand: Candidate) => Promise<string | null>
   onProgress?: (info: { processed: number; total: number; spentCny: number }) => void
+  /** 取消信号：用户点「停止」时中止本轮标注 */
+  signal?: AbortSignal
 }
 
 export interface RunAnnotationResult {
@@ -408,14 +450,15 @@ export interface RunAnnotationResult {
   spentCny: number
   reachedCap: boolean
   skippedNoFrame: number
+  aborted: boolean
 }
 
-/** 执行第一轮标注（真实调用）：逐候选调视觉模型，达到目标或成本上限即提前结束 */
+/** 执行第一轮标注（真实调用）：逐候选调视觉模型，达到目标、成本上限或取消信号即提前结束 */
 export async function runAnnotation(
   cands: Candidate[],
   opts: RunAnnotationOptions,
 ): Promise<RunAnnotationResult> {
-  const { baseUrl, model, apiKey, classes, plan, sops, getFrame, onProgress } = opts
+  const { baseUrl, model, apiKey, classes, plan, sops, getFrame, onProgress, signal } = opts
   const tracker = new CostTracker()
   const target = new Map(plan.map((p) => [p.className, Math.max(0, p.target)]))
   const remaining = new Map(plan.map((p) => [p.className, Math.max(0, p.target)]))
@@ -425,13 +468,19 @@ export async function runAnnotation(
   const result: Candidate[] = []
   let calls = 0
   let skippedNoFrame = 0
+  let aborted = false
 
   for (let i = 0; i < cands.length; i++) {
     const c = cands[i]
+    if (signal?.aborted) {
+      aborted = true
+      break
+    }
     if (activeClasses.every((k) => (remaining.get(k) ?? 0) <= 0)) break
     if (tracker.reachedCap) break
 
     let cls: string | null = null
+    let boxes: NormalizedBox[] = []
     let frame: string | null = null
     try {
       frame = await getFrame(c)
@@ -440,16 +489,25 @@ export async function runAnnotation(
     }
 
     if (frame) {
-      // 调用失败（如 401 / 网络错误）直接抛出，由调用方展示错误并中止，避免逐候选空跑
-      const res = await classifyFrame(baseUrl, model, apiKey, frame, classes, sops)
-      calls++
-      tracker.add(model, res.usage.promptTokens, res.usage.completionTokens)
-      cls = res.cls
+      try {
+        // 调用失败（如 401 / 网络错误）直接抛出，由调用方展示错误并中止，避免逐候选空跑
+        const res = await classifyFrame(baseUrl, model, apiKey, frame, classes, sops, signal)
+        calls++
+        tracker.add(model, res.usage.promptTokens, res.usage.completionTokens)
+        cls = res.cls
+        boxes = res.boxes
+      } catch (e) {
+        if (signal?.aborted) {
+          aborted = true
+          break
+        }
+        throw e
+      }
     } else {
       skippedNoFrame++
     }
 
-    const entry: Candidate = { ...c, resultClass: cls }
+    const entry: Candidate = { ...c, resultClass: cls, ...(boxes.length > 0 ? { boxes } : {}) }
     if (cls && remaining.has(cls)) {
       const r = remaining.get(cls) ?? 0
       if (r > 0) {
@@ -473,6 +531,7 @@ export async function runAnnotation(
     spentCny: tracker.spentCny,
     reachedCap: tracker.reachedCap,
     skippedNoFrame,
+    aborted,
   }
 }
 

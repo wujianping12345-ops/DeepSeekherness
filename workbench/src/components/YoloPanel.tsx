@@ -38,6 +38,8 @@ export default function YoloPanel(props: Props) {
   const [totalDetections, setTotalDetections] = useState(0)
   const [msg, setMsg] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [running, setRunning] = useState(false)
+  const abortRef = useRef<AbortController | null>(null)
 
   const trainClasses = useMemo(() => parseClassesTxt(classesTxt), [classesTxt])
 
@@ -65,16 +67,32 @@ export default function YoloPanel(props: Props) {
     setMsg(null)
   }
 
-  const startDetection = () => {
+  const startDetection = async () => {
     if (trainClasses.length === 0) { setMsg('请先在类别 TXT 中填写训练类别（每行一个）。'); return }
     if (planError) { setMsg(planError); return }
     if (total === 0) { setMsg('请先为至少一个类别设置目标数量（0 为跳过）。'); return }
     const params = { modelFile, classesFile: 'classes.txt', scanStep, confidence, nmsIoU }
-    const res = runYolo(props.keyframes, trainClasses, plan, params)
-    setFrames(res.frames)
-    setProgress(res.progress)
-    setTotalDetections(res.totalDetections)
-    setMsg(`全量 YOLO 检测完成（模拟）：${res.frames.length} 帧、${res.totalDetections} 个检测框。`)
+    const controller = new AbortController()
+    abortRef.current = controller
+    setRunning(true)
+    setMsg(null)
+    try {
+      const res = await runYolo(props.keyframes, trainClasses, plan, params, { signal: controller.signal })
+      setFrames(res.frames)
+      setProgress(res.progress)
+      setTotalDetections(res.totalDetections)
+      const parts = [`全量 YOLO 检测完成（模拟）：${res.frames.length} 帧、${res.totalDetections} 个检测框。`]
+      if (res.aborted) parts.push('已手动停止。')
+      setMsg(parts.join(' '))
+    } finally {
+      setRunning(false)
+      abortRef.current = null
+    }
+  }
+
+  const stopDetection = () => {
+    abortRef.current?.abort()
+    setMsg('正在停止全量检测…')
   }
 
   const toggleFrame = (id: string) => {
@@ -186,7 +204,8 @@ export default function YoloPanel(props: Props) {
           </table>
           <p className={`hint${planError ? ' import-error' : ''}`}>合计 {total} / {MAX_TOTAL_YOLO}{planError ? `：${planError}` : ''}</p>
           <div className="export-actions">
-            <button className="btn primary" onClick={startDetection}>开始全量检测</button>
+            <button className="btn primary" onClick={startDetection} disabled={running}>{running ? '检测中…' : '开始全量检测'}</button>
+            {running && <button className="btn" onClick={stopDetection}>停止</button>}
           </div>
         </div>
 

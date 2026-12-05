@@ -12,6 +12,7 @@ import {
   toBase64,
 } from '../localService'
 import type { FileEntry, SaveItem } from '../localService'
+import BoxGallery from './BoxGallery'
 
 interface Props {
   images: ImportedImage[]
@@ -247,10 +248,8 @@ export default function LocalServicePanel(props: Props) {
         </div>
 
         <div className="annot-block">
-          <div className="annot-block-title">人工示范（按类别查看框内裁剪与可看原图）</div>
-          <p className="hint">
-            本批先落地本机服务与文件工作流；按类别框内裁剪缩略图 + 原图查看在图片编辑器中以对象 URL 提供（加载图片后可查看原图），裁剪画廊留待后续。
-          </p>
+          <div className="annot-block-title">人工示范（按类别框内裁剪，点击查看原图）</div>
+          <BoxGallery images={props.images} imageUrls={props.imageUrls} />
         </div>
 
         {msg && <p className="import-feedback">{msg}</p>}

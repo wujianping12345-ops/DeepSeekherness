@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { ImportedImage, Keyframe, SopStep } from '../types'
+import type { ImportedImage, Keyframe, SopStep, Box } from '../types'
 import {
   classStats,
   validatePlan,
@@ -43,6 +43,7 @@ export default function AiPanel(props: Props) {
   const [runInfo, setRunInfo] = useState<{ processed: number; total: number; spentCny: number } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const abortRef = useRef<AbortController | null>(null)
 
   const stats = useMemo(() => classStats(props.images), [props.images])
 
@@ -105,6 +106,8 @@ export default function AiPanel(props: Props) {
     const cands = extractCandidates(props.keyframes, props.images, props.sops)
     const filtered = filterNearDuplicates(cands)
     const sops = props.sops.filter((s) => s.text.trim()).map((s) => s.text.trim())
+    const controller = new AbortController()
+    abortRef.current = controller
 
     setRunning(true)
     setMsg(null)
@@ -119,21 +122,31 @@ export default function AiPanel(props: Props) {
         sops,
         getFrame,
         onProgress: (info) => setRunInfo(info),
+        signal: controller.signal,
       })
       setCandidates(res.candidates)
       setProgress(res.progress)
       setCalls(res.calls)
       setSpentCny(res.spentCny)
       const parts = [`第一轮标注完成：${res.candidates.length} 个候选，模型调用 ${res.calls} 次，成本 ¥${res.spentCny.toFixed(2)}。`]
-      if (res.reachedCap) parts.push(`已达成本上限 ¥${COST_CAP_CNY}，提前停止。`)
-      if (res.skippedNoFrame > 0) parts.push(`${res.skippedNoFrame} 个候选因无可用画面（未选择视频/图片）跳过。`)
+      if (res.aborted) parts.push('已手动停止。')
+      else {
+        if (res.reachedCap) parts.push(`已达成本上限 ¥${COST_CAP_CNY}，提前停止。`)
+        if (res.skippedNoFrame > 0) parts.push(`${res.skippedNoFrame} 个候选因无可用画面（未选择视频/图片）跳过。`)
+      }
       setMsg(parts.join(' '))
     } catch (e) {
       setMsg(`标注失败：${(e as Error).message}`)
     } finally {
       setRunning(false)
       setRunInfo(null)
+      abortRef.current = null
     }
+  }
+
+  const stopAnnotation = () => {
+    abortRef.current?.abort()
+    setMsg('正在停止当前标注…')
   }
 
   const toggleCandidate = (id: string) => {
@@ -146,6 +159,8 @@ export default function AiPanel(props: Props) {
     const filtered = filterNearDuplicates(cands)
     const singlePlan: ClassPlan[] = props.classes.map((c) => ({ className: c, target: c === className ? 5 : 0 }))
     const sops = props.sops.filter((s) => s.text.trim()).map((s) => s.text.trim())
+    const controller = new AbortController()
+    abortRef.current = controller
 
     setRunning(true)
     setMsg(null)
@@ -160,6 +175,7 @@ export default function AiPanel(props: Props) {
         sops,
         getFrame,
         onProgress: (info) => setRunInfo(info),
+        signal: controller.signal,
       })
       setCandidates((cs) => {
         const ids = new Set(cs.map((c) => c.id))
@@ -169,13 +185,15 @@ export default function AiPanel(props: Props) {
       setCalls((n) => n + res.calls)
       setSpentCny((n) => n + res.spentCny)
       const parts = [`已对「${className}」执行单类补抽（目标 +5），本次成本 ¥${res.spentCny.toFixed(2)}。`]
-      if (res.reachedCap) parts.push(`已达成本上限 ¥${COST_CAP_CNY}，提前停止。`)
+      if (res.aborted) parts.push('已手动停止。')
+      else if (res.reachedCap) parts.push(`已达成本上限 ¥${COST_CAP_CNY}，提前停止。`)
       setMsg(parts.join(' '))
     } catch (e) {
       setMsg(`补抽失败：${(e as Error).message}`)
     } finally {
       setRunning(false)
       setRunInfo(null)
+      abortRef.current = null
     }
   }
 
@@ -188,6 +206,7 @@ export default function AiPanel(props: Props) {
       const { default: JSZip } = await import('jszip')
       const zip = new JSZip()
       let n = 0
+      let withBoxes = 0
       const seen = new Set<string>()
       for (const c of sel) {
         const url = props.imageUrls[c.imageId!]
@@ -196,7 +215,12 @@ export default function AiPanel(props: Props) {
         if (seen.has(base)) continue
         seen.add(base)
         const size = await loadImageSize(url)
-        const boxes = [{ id: 'ai', label: c.resultClass!, x: 0, y: 0, w: 1, h: 1 }]
+        // 优先使用模型返回的真实目标框；模型未输出框时回退为整图占位框
+        const boxes: Box[] = (c.boxes && c.boxes.length > 0
+          ? c.boxes
+          : [{ x: 0, y: 0, w: 1, h: 1 }]
+        ).map((b, i) => ({ id: `ai-${i}`, label: c.resultClass!, x: b.x, y: b.y, w: b.w, h: b.h }))
+        if (c.boxes && c.boxes.length > 0) withBoxes++
         zip.file(`example/xml/${base}.xml`, buildVocXml(`${base}.jpg`, boxes, size.w, size.h))
         n++
       }
@@ -210,7 +234,8 @@ export default function AiPanel(props: Props) {
       a.click()
       document.body.removeChild(a)
       setTimeout(() => URL.revokeObjectURL(u), 10000)
-      setMsg(`已生成 ${n} 个 example/xml（保留已有 XML），并附带 labels.txt。`)
+      const boxNote = withBoxes > 0 ? `，其中 ${withBoxes} 张带真实目标框` : '，模型未输出目标框，回退整图占位框'
+      setMsg(`已生成 ${n} 个 example/xml（保留已有 XML，${boxNote}），并附带 labels.txt。`)
     } catch (e) {
       setMsg(`生成失败：${(e as Error).message}`)
     } finally {
@@ -287,6 +312,7 @@ export default function AiPanel(props: Props) {
           </p>
           <div className="export-actions">
             <button className="btn primary" onClick={startAnnotation} disabled={running}>{running ? '标注中…' : '开始第一轮标注'}</button>
+            {running && <button className="btn" onClick={stopAnnotation}>停止</button>}
             {runInfo && <span className="hint">已处理 {runInfo.processed}/{runInfo.total}，累计成本 ¥{runInfo.spentCny.toFixed(2)}</span>}
           </div>
         </div>
@@ -303,7 +329,7 @@ export default function AiPanel(props: Props) {
             ) : (
               <table className="ai-cand-table">
                 <thead>
-                  <tr><th>选</th><th>#</th><th>来源</th><th>时间/名称</th><th>局部人工框</th><th>运动</th><th>预测类别</th></tr>
+                  <tr><th>选</th><th>#</th><th>来源</th><th>时间/名称</th><th>局部人工框</th><th>运动</th><th>预测类别</th><th>目标框</th></tr>
                 </thead>
                 <tbody>
                   {candidates.map((c) => (
@@ -315,6 +341,7 @@ export default function AiPanel(props: Props) {
                       <td>{c.nearManual ? '是' : '否'}</td>
                       <td>{c.motion.toFixed(2)}</td>
                       <td>{c.resultClass ?? '—'}</td>
+                      <td>{c.boxes && c.boxes.length > 0 ? c.boxes.length : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
