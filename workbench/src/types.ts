@@ -18,11 +18,55 @@ export interface Keyframe {
   time: number
   /** 关联的 SOP 步骤 id（稳定引用，改名/重排不受影响） */
   sopStepId: string | null
+  /** 备注（由抽帧 TSV 恢复时写入） */
+  note?: string
+}
+
+/** 导入的 example 图片（仅保存元数据，不含像素数据） */
+export interface ImportedImage {
+  id: string
+  /** 文件名（不含目录） */
+  name: string
+  /** 相对路径（用于展示来源） */
+  relativePath: string
+  /** 是否存在同名 Pascal VOC XML */
+  hasXml: boolean
+  /** 从带时间的文件名解析出的时间（秒），无法解析为 null */
+  time: number | null
+}
+
+/** 项目自带的文档（PDF / 各类 TSV） */
+export interface ImportedDoc {
+  name: string
+  relativePath: string
+  kind: 'pdf' | 'tsv-frames' | 'tsv-cover' | 'tsv-review' | 'tsv-other'
+}
+
+/** 项目目录导入结果 */
+export interface ProjectImport {
+  dirName: string
+  images: ImportedImage[]
+  labels: string[]
+  labelsSource: 'labels.txt' | 'classes.txt' | null
+  docs: ImportedDoc[]
+  importedAt: number
+}
+
+/** 四阶段 */
+export type StageId = 'extract' | 'ai' | 'full' | 'delivery'
+
+export interface StageState {
+  status: 'pending' | 'confirmed'
+  note: string
 }
 
 export interface ProjectData {
   sops: SopStep[]
   keyframes: Keyframe[]
+  /** 项目目录导入结果（可选，向后兼容既有草稿） */
+  import?: ProjectImport
+  /** 四阶段状态（可选，缺失时按默认 pending 处理） */
+  stages?: Partial<Record<StageId, StageState>>
 }
 
 export interface AppState {
