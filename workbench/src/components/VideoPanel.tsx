@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Box } from '../types'
 import { formatTime } from '../utils'
+import CanvasOverlay from './CanvasOverlay'
 
 interface VideoStatus {
   selected: boolean
@@ -9,11 +11,16 @@ interface VideoStatus {
 interface Props {
   videoRef: React.RefObject<HTMLVideoElement>
   onStatusChange: (status: VideoStatus) => void
+  boxes: Box[]
+  selectedBoxId: string | null
+  onSelectBox: (id: string | null) => void
+  onAddBox: (rect: { x: number; y: number; w: number; h: number }) => void
 }
 
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]
+const FRAME_STEP = 1 / 30
 
-export default function VideoPanel({ videoRef, onStatusChange }: Props) {
+export default function VideoPanel({ videoRef, onStatusChange, boxes, selectedBoxId, onSelectBox, onAddBox }: Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
   const [videoSrc, setVideoSrc] = useState<string | null>(null)
@@ -66,6 +73,12 @@ export default function VideoPanel({ videoRef, onStatusChange }: Props) {
     if (v) v.currentTime = value
   }
 
+  const stepFrame = (delta: number) => {
+    const v = videoRef.current
+    if (!v || !videoSrc) return
+    v.currentTime = Math.max(0, Math.min(safeDuration || 0, v.currentTime + delta))
+  }
+
   const safeDuration = Number.isFinite(duration) ? duration : 0
 
   return (
@@ -112,6 +125,14 @@ export default function VideoPanel({ videoRef, onStatusChange }: Props) {
               onStatusChange({ selected: true, ready: false })
             }}
           />
+          <CanvasOverlay
+            videoRef={videoRef}
+            boxes={boxes}
+            selectedBoxId={selectedBoxId}
+            disabled={playing || !videoSrc}
+            onSelectBox={onSelectBox}
+            onAddBox={onAddBox}
+          />
           {error && <div className="video-error">{error}</div>}
         </div>
       ) : (
@@ -124,6 +145,22 @@ export default function VideoPanel({ videoRef, onStatusChange }: Props) {
         <div className="controls">
           <button className="btn" onClick={togglePlay} disabled={!videoSrc}>
             {playing ? '暂停' : '播放'}
+          </button>
+          <button
+            className="btn small"
+            title="后退约 1/30 秒（←）"
+            onClick={() => stepFrame(-FRAME_STEP)}
+            disabled={!videoSrc}
+          >
+            ← 帧
+          </button>
+          <button
+            className="btn small"
+            title="前进约 1/30 秒（→）"
+            onClick={() => stepFrame(FRAME_STEP)}
+            disabled={!videoSrc}
+          >
+            帧 →
           </button>
           <span className="time">
             {formatTime(currentTime)} / {formatTime(safeDuration)}
@@ -153,6 +190,11 @@ export default function VideoPanel({ videoRef, onStatusChange }: Props) {
             </select>
           </label>
         </div>
+      )}
+      {videoSrc && (
+        <p className="hint">
+          步进按约 30 fps（1/30 秒）计算；若视频非 30 fps，帧位可能不完全对齐。暂停后可拖动画面画框，播放时自动收起画框层。
+        </p>
       )}
     </section>
   )

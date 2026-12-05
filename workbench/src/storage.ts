@@ -10,6 +10,7 @@ const DEFAULT_STATE: AppState = {
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   sidebarCollapsed: false,
   projectData: {},
+  classHistory: [],
 }
 
 export function loadState(): AppState {
@@ -30,6 +31,9 @@ export function loadState(): AppState {
         parsed.projectData && typeof parsed.projectData === 'object'
           ? parsed.projectData
           : {},
+      classHistory: Array.isArray(parsed.classHistory)
+        ? parsed.classHistory.filter((c) => typeof c === 'string')
+        : [],
     }
   } catch {
     return { ...DEFAULT_STATE }

@@ -761,3 +761,195 @@ body {
   display: flex;
   gap: 8px;
 }
+
+/* ---------- 画框叠层 ---------- */
+.canvas-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: crosshair;
+  z-index: 5;
+  pointer-events: auto;
+}
+
+.canvas-overlay.hidden {
+  display: none;
+}
+
+/* ---------- 标注与导出 ---------- */
+.annot-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.annot-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.annot-block-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.annot-kf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.class-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.class-picker select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  max-width: 220px;
+}
+
+.class-picker-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.class-picker-create input {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  width: 140px;
+}
+
+.class-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.class-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.class-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.box-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.box-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.box-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+.box-idx {
+  color: var(--muted);
+  font-weight: 600;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.export-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.export-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.export-thumbs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.export-thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 120px;
+}
+
+.export-thumb img {
+  width: 120px;
+  height: 68px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #000;
+}
+
+.thumb-placeholder {
+  width: 120px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.thumb-name {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 关键帧选中与框数 ---------- */
+.kf-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+.kf-box-count {
+  font-size: 11px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0 6px;
+  flex: 0 0 auto;
+}

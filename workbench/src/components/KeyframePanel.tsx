@@ -6,12 +6,14 @@ interface Props {
   keyframes: Keyframe[]
   sops: SopStep[]
   videoReady: boolean
+  selectedKeyframeId: string | null
   onMarkCurrentFrame: () => void
   onJump: (time: number) => void
   onMove: (id: string, dir: -1 | 1) => void
   onReorder: (from: number, to: number) => void
   onRemove: (id: string) => void
   onAssociate: (id: string, sopStepId: string | null) => void
+  onSelectKeyframe: (id: string) => void
 }
 
 export default function KeyframePanel(props: Props) {
@@ -77,7 +79,7 @@ export default function KeyframePanel(props: Props) {
               key={kf.id}
               className={`kf-item${dragIndex === index ? ' dragging' : ''}${
                 overIndex === index && dragIndex !== index ? ' drag-over' : ''
-              }`}
+              }${kf.id === props.selectedKeyframeId ? ' selected' : ''}`}
               onDragOver={handleDragOver(index)}
               onDrop={handleDrop(index)}
               onDragEnd={() => {
@@ -95,11 +97,26 @@ export default function KeyframePanel(props: Props) {
               </span>
               <span className="kf-index">#{index + 1}</span>
               <span className="kf-time">{formatTimeTenths(kf.time)}</span>
+              {(kf.boxes?.length ?? 0) > 0 && (
+                <span className="kf-box-count" title="该帧标注框数量">
+                  {kf.boxes!.length} 框
+                </span>
+              )}
               {kf.note && (
                 <span className="kf-note" title={kf.note}>
                   {kf.note}
                 </span>
               )}
+              <button
+                className="btn small"
+                onClick={() => {
+                  props.onSelectKeyframe(kf.id)
+                  props.onJump(kf.time)
+                }}
+                title="选择该帧进行标注并跳回"
+              >
+                标注
+              </button>
               <button
                 className="btn small"
                 onClick={() => props.onJump(kf.time)}

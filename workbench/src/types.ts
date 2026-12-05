@@ -12,6 +12,17 @@ export interface SopStep {
   text: string
 }
 
+/** 视频画框（标注框，归一化坐标 0..1，相对视频原始尺寸） */
+export interface Box {
+  id: string
+  /** 类别名（字符串快照；重命名/删除类别清单不改已有框或 XML） */
+  label: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export interface Keyframe {
   id: string
   /** 视频播放时间（秒） */
@@ -20,6 +31,8 @@ export interface Keyframe {
   sopStepId: string | null
   /** 备注（由抽帧 TSV 恢复时写入） */
   note?: string
+  /** 该关键帧上的标注框 */
+  boxes?: Box[]
 }
 
 /** 导入的 example 图片（仅保存元数据，不含像素数据） */
@@ -67,6 +80,8 @@ export interface ProjectData {
   import?: ProjectImport
   /** 四阶段状态（可选，缺失时按默认 pending 处理） */
   stages?: Partial<Record<StageId, StageState>>
+  /** 项目类别清单（可在标注中创建/重命名/删除，不影响已有框与 XML） */
+  classes?: string[]
 }
 
 export interface AppState {
@@ -76,4 +91,6 @@ export interface AppState {
   sidebarWidth: number
   sidebarCollapsed: boolean
   projectData: Record<string, ProjectData>
+  /** 全局历史类别（跨项目复用） */
+  classHistory?: string[]
 }
