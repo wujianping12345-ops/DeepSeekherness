@@ -452,14 +452,6 @@ export function buildCardPrintHtml(
 </html>`
 }
 
-/** 下载文件名：工位_SKU_SOP编号_版本 */
-export function buildCardFilename(draft: SopCardDraft): string {
-  const parts = [draft.station, draft.sku, draft.sopNumber, draft.version]
-    .map((s) => s.trim())
-    .filter(Boolean)
-  return `${parts.join('_') || 'SOP工艺卡'}.html`
-}
-
 /** 打开打印窗口并触发浏览器打印（另存为 PDF） */
 export function openPrintWindow(html: string): void {
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' })

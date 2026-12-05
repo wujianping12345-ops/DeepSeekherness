@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type {
   ImportedImage,
   Keyframe,
@@ -11,7 +11,6 @@ import type {
 import { createId } from '../storage'
 import { formatTimeTenths } from '../utils'
 import {
-  buildCardFilename,
   buildCardPrintHtml,
   collectPendingItems,
   openPrintWindow,
@@ -51,7 +50,6 @@ export default function SopCardPanel(props: Props) {
   const [preview, setPreview] = useState<Map<string, ResolvedStepImage> | null>(null)
   const [busy, setBusy] = useState<'preview' | 'export' | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
-  const exportRef = useRef<{ draft: SopCardDraft; resolved: Map<string, ResolvedStepImage> } | null>(null)
 
   const pending = draft ? collectPendingItems(draft) : []
 
@@ -169,10 +167,6 @@ export default function SopCardPanel(props: Props) {
     try {
       const resolved = await resolveAll()
       const html = buildCardPrintHtml(draft, resolved ?? new Map())
-      const filename = buildCardFilename(draft)
-      exportRef.current = { draft, resolved: resolved ?? new Map() }
-      // 记录文件名，供打印窗口 title 使用（HTML 内部已写入 title）
-      void filename
       openPrintWindow(html)
       setFeedback('已在新窗口打开打印页，请选择「另存为 PDF」完成导出。')
     } finally {
