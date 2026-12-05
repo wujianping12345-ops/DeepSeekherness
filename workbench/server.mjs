@@ -222,6 +222,54 @@ function buildVocXml(filename, boxes) {
   return `<annotation>\n  <folder>example/jpg</folder>\n  <filename>${esc(filename)}</filename>\n  <size>\n    <width>640</width>\n    <height>360</height>\n    <depth>3</depth>\n  </size>\n${objects}\n</annotation>\n`
 }
 
+// ---------- DeepSeek 第一轮（候选抽取 + 桩调用，开发不发真实请求） ----------
+function extractCandidateTimes(maxTime, exampleTimes, count) {
+  const times = []
+  for (const et of exampleTimes) {
+    times.push(et)
+    for (let d = 0.5; d <= 2; d += 0.5) {
+      times.push(Math.max(0, et - d))
+      times.push(Math.min(maxTime, et + d))
+    }
+  }
+  const dt = maxTime / (count + 1)
+  for (let i = 1; i <= count; i++) times.push(i * dt)
+  // 去重、四舍五入到 0.1s，并过滤到 >= 视频时长的边界时间（避免 -ss 超界）
+  return [...new Set(times.map((t) => Math.round(t * 10) / 10))]
+    .filter((t) => t < maxTime)
+    .sort((a, b) => a - b)
+}
+
+function stubDeepSeek(index, classes) {
+  return classes[index % classes.length]
+}
+
+async function runDeepSeek(videoPath, model, baseUrl, classes, exampleTimes, count, authorized) {
+  const maxTime = await ffprobeDuration(videoPath)
+  const times = extractCandidateTimes(maxTime, exampleTimes, count)
+  const candidates = []
+  const jpgDir = 'example/jpg'
+  const xmlDir = 'example/xml'
+  await fs.mkdir(path.join(authorized, jpgDir), { recursive: true })
+  await fs.mkdir(path.join(authorized, xmlDir), { recursive: true })
+
+  const seen = new Set()
+  for (let i = 0; i < times.length; i++) {
+    const t = times[i]
+    const filename = yoloFrameFilename(t)
+    if (seen.has(filename)) continue
+    seen.add(filename)
+    await captureFrame(videoPath, t, path.join(authorized, jpgDir, filename))
+    const cls = stubDeepSeek(i, classes)
+    candidates.push({ index: i, time: t, filename, resultClass: cls })
+    const boxes = [{ label: cls, x: 0, y: 0, w: 1, h: 1 }]
+    await fs.writeFile(path.join(authorized, xmlDir, filename.replace(/\.jpg$/i, '.xml')), buildVocXml(filename, boxes), 'utf8')
+  }
+
+  const progress = classes.map((c) => ({ className: c, count: candidates.filter((x) => x.resultClass === c).length }))
+  return { ok: true, candidates, progress, total: candidates.length, model, baseUrl, stub: true }
+}
+
 export async function handleRequest(req, res) {
   const url = new URL(req.url || '/', `http://${HOST}`)
   const p = url.pathname
@@ -333,6 +381,24 @@ export async function handleRequest(req, res) {
         exampleTimes: body.exampleTimes || [],
       }
       const result = await runYoloInference(videoAbs, modelPath, classes, params, authorizedDir)
+      return sendJson(res, 200, result)
+    }
+
+    if (p === '/api/deepseek/run' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}')
+      const videoPath = body.video
+      const classes = body.classes || []
+      if (!videoPath) return sendJson(res, 400, { ok: false, error: '缺少视频路径' })
+      const videoAbs = resolveWithin(authorizedDir, videoPath)
+      const result = await runDeepSeek(
+        videoAbs,
+        body.model || 'deepseek-chat',
+        body.baseUrl || '',
+        classes,
+        body.exampleTimes || [],
+        Number(body.count ?? 10),
+        authorizedDir,
+      )
       return sendJson(res, 200, result)
     }
 
