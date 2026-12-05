@@ -75,6 +75,87 @@ export interface StageState {
   note: string
 }
 
+// ---------- SOP 工艺卡 ----------
+
+/** 工艺卡工序代表图引用：视频关键帧或已导入示范图 */
+export type SopCardImageRef =
+  | { kind: 'keyframe'; keyframeId: string }
+  | { kind: 'image'; imageId: string }
+
+export interface SopCardBomItem {
+  id: string
+  /** 物料名称 */
+  name: string
+  /** 规格 */
+  spec: string
+  /** 数量 */
+  qty: string
+}
+
+export interface SopCardStep {
+  id: string
+  /** 关联源 SOP 步骤 id（用于推荐代表帧与保留原文，可为空） */
+  sopStepId: string | null
+  /** 代表图引用，空表示待确认 / 缺图 */
+  imageRef: SopCardImageRef | null
+  /** 是否在代表图上显示标注框 */
+  showBoxes: boolean
+  /** 中文操作描述 */
+  cn: string
+  /** 英文操作描述 */
+  en: string
+  /** 关键工序 */
+  isKey: boolean
+  /** 角色分工（如 A / B / A+B） */
+  role: string
+}
+
+export interface SopCardSignOff {
+  preparedBy: string
+  reviewedBy: string
+  approvedBy: string
+  /** 编码 P/N */
+  pn: string
+  date: string
+}
+
+export interface SopCardDraft {
+  id: string
+  /** 工艺卡编号 */
+  sopNumber: string
+  /** 版本 */
+  version: string
+  titleCn: string
+  titleEn: string
+  /** 工位 */
+  station: string
+  /** 型号 */
+  sku: string
+  /** 作业人数及角色 */
+  workers: string
+  /** 节拍 */
+  takt: string
+  steps: SopCardStep[]
+  bom: SopCardBomItem[]
+  /** 工具与防护用品（每行一项） */
+  tools: string
+  /** 注意事项（每行一项） */
+  notes: string
+  /** 检查要点（每行一项） */
+  checks: string
+  signOff: SopCardSignOff
+  /** 是否为已确认版本 */
+  confirmed: boolean
+  confirmedAt: number | null
+  updatedAt: number
+}
+
+/** 工艺卡草稿与最近一次已确认版本（草稿可编辑，确认版本只读保留） */
+export interface SopCardState {
+  draft: SopCardDraft | null
+  confirmed: SopCardDraft | null
+}
+
 export interface ProjectData {
   sops: SopStep[]
   keyframes: Keyframe[]
@@ -84,6 +165,8 @@ export interface ProjectData {
   stages?: Partial<Record<StageId, StageState>>
   /** 项目类别清单（可在标注中创建/重命名/删除，不影响已有框与 XML） */
   classes?: string[]
+  /** SOP 工艺卡草稿与确认版本 */
+  sopCard?: SopCardState
 }
 
 export interface AppState {

@@ -10,6 +10,7 @@ interface Props {
   onMove: (stepId: string, dir: -1 | 1) => void
   onReorder: (from: number, to: number) => void
   onRemove: (stepId: string) => void
+  onGenerateCard: () => void
 }
 
 export default function SopPanel(props: Props) {
@@ -58,6 +59,14 @@ export default function SopPanel(props: Props) {
             disabled={sops.length === 0}
           >
             下载 SOP步骤.md
+          </button>
+          <button
+            className="btn primary"
+            onClick={props.onGenerateCard}
+            disabled={sops.length === 0}
+            title="用当前项目生成 SOP 工艺卡"
+          >
+            生成 SOP 工艺卡
           </button>
         </div>
       </div>

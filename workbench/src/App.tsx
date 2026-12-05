@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Box, Project, ProjectData, StageId } from './types'
+import type { AppState, Box, Project, ProjectData, SopCardDraft, StageId } from './types'
 import { createId, loadState, saveState } from './storage'
 import { moveItem } from './utils'
 import { deriveStageViews } from './stages'
+import { generateCardDraft } from './sopCard'
 import type { ScanResult } from './projectImport'
 import { exportAnnotations, planExport, parseVocXml } from './export'
 import type { ExportResult } from './export'
 import Sidebar from './components/Sidebar'
 import VideoPanel from './components/VideoPanel'
 import SopPanel from './components/SopPanel'
+import SopCardPanel from './components/SopCardPanel'
 import KeyframePanel from './components/KeyframePanel'
 import ImportPanel from './components/ImportPanel'
 import StagePanel from './components/StagePanel'
@@ -36,6 +38,7 @@ export default function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
+  const [cardOpen, setCardOpen] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -370,12 +373,63 @@ export default function App() {
     [activeProject, activeData.keyframes, videoStatus.ready],
   )
 
+  // ---------- SOP 工艺卡 ----------
+  const generateCard = useCallback(() => {
+    if (!activeProject) return
+    const existing = activeData.sopCard?.draft
+    if (existing) {
+      setCardOpen(true)
+      return
+    }
+    const draft = generateCardDraft(activeProject, activeData)
+    patchProjectData(activeProject.id, (d) => ({
+      ...d,
+      sopCard: { ...(d.sopCard ?? { draft: null, confirmed: null }), draft },
+    }))
+    setCardOpen(true)
+  }, [activeProject, activeData, patchProjectData])
+
+  const updateCard = useCallback(
+    (next: SopCardDraft) => {
+      if (!activeProject) return
+      patchProjectData(activeProject.id, (d) => {
+        const prev = d.sopCard ?? { draft: null, confirmed: null }
+        // 任何编辑都会让当前草稿与已确认版本分离，成为待确认的新草稿
+        const draft: SopCardDraft = { ...next, confirmed: false, confirmedAt: null }
+        return { ...d, sopCard: { ...prev, draft } }
+      })
+    },
+    [activeProject, patchProjectData],
+  )
+
+  const confirmCard = useCallback(() => {
+    if (!activeProject) return
+    patchProjectData(activeProject.id, (d) => {
+      const draft = d.sopCard?.draft
+      if (!draft) return d
+      const snap: SopCardDraft = { ...draft, confirmed: true, confirmedAt: Date.now() }
+      return {
+        ...d,
+        sopCard: { ...(d.sopCard ?? { draft: null, confirmed: null }), draft: snap, confirmed: snap },
+      }
+    })
+  }, [activeProject, patchProjectData])
+
+  const discardCard = useCallback(() => {
+    if (!activeProject) return
+    patchProjectData(activeProject.id, (d) => ({
+      ...d,
+      sopCard: { ...(d.sopCard ?? { draft: null, confirmed: null }), draft: null },
+    }))
+  }, [activeProject, patchProjectData])
+
   // 切换项目时重置标注与导出状态
   useEffect(() => {
     setSelectedKeyframeId(null)
     setSelectedBoxId(null)
     setExportResult(null)
     setExportError(null)
+    setCardOpen(false)
   }, [state.activeProjectId])
 
   // 当前类别为空时默认取第一个可用类别
@@ -685,6 +739,22 @@ export default function App() {
               onMove={(stepId, dir) => moveSopStep(activeProject.id, stepId, dir)}
               onReorder={(from, to) => reorderSops(activeProject.id, from, to)}
               onRemove={(stepId) => removeSopStep(activeProject.id, stepId)}
+              onGenerateCard={generateCard}
+            />
+            <SopCardPanel
+              draft={activeData.sopCard?.draft ?? null}
+              confirmed={activeData.sopCard?.confirmed ?? null}
+              open={cardOpen}
+              keyframes={activeData.keyframes}
+              images={activeData.import?.images ?? []}
+              imageUrls={imageUrls}
+              videoRef={videoRef}
+              videoReady={videoStatus.ready}
+              onToggleOpen={() => setCardOpen((v) => !v)}
+              onUpdate={updateCard}
+              onConfirm={confirmCard}
+              onDiscard={discardCard}
+              onJump={jumpToTime}
             />
             <KeyframePanel
               keyframes={activeData.keyframes}
