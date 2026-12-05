@@ -5,7 +5,7 @@ import { moveItem } from './utils'
 import { deriveStageViews } from './stages'
 import { generateCardDraft } from './sopCard'
 import type { ScanResult } from './projectImport'
-import { exportAnnotations, planExport, parseVocXml } from './export'
+import { exportAnnotations, keyframesTsvFilename, planExport, parseVocXml } from './export'
 import type { ExportResult } from './export'
 import Sidebar from './components/Sidebar'
 import VideoPanel from './components/VideoPanel'
@@ -407,7 +407,8 @@ export default function App() {
       setExportResult(null)
       try {
         const plan = planExport(activeData.keyframes)
-        const result = await exportAnnotations(mode, video, plan, activeData.keyframes)
+        const tsvName = keyframesTsvFilename(activeProject.station, activeProject.sku)
+        const result = await exportAnnotations(mode, video, plan, activeData.keyframes, tsvName)
         setExportResult(result)
       } catch (e) {
         setExportError(`导出失败：${(e as Error)?.message ?? '未知错误'}`)
@@ -773,6 +774,8 @@ export default function App() {
               selectedBoxId={selectedBoxId}
               onSelectBox={selectBox}
               onAddBox={addBox}
+              images={activeData.import?.images ?? []}
+              imageUrls={imageUrls}
             />
             <SopPanel
               sops={activeData.sops}
