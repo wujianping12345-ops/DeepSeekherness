@@ -22,6 +22,15 @@ npm run dev
 
 终端会显示访问地址（默认 <http://localhost:5173>），用浏览器打开即可。
 
+### 本机服务（标注文件工作流）
+
+```bash
+cd workbench
+node server.mjs          # 默认 http://127.0.0.1:8787
+```
+
+可设置环境变量：`PORT`（端口）、`LABELIMG_CMD`（LabelImg 启动命令，默认 `labelImg`）。服务仅监听本机回环地址，用于：项目目录授权与路径边界、核对/保存 JPG·VOC XML·类别清单（内容相同自动复用）、移入 `.removed`、启动 LabelImg。浏览器端在服务不可用时回退为 ZIP 下载。
+
 ### 构建检查
 
 ```bash
