@@ -16,6 +16,7 @@ import AnnotationPanel from './components/AnnotationPanel'
 import ImageEditorPanel from './components/ImageEditorPanel'
 import AiPanel from './components/AiPanel'
 import YoloPanel from './components/YoloPanel'
+import DeliveryPanel from './components/DeliveryPanel'
 import './App.css'
 
 function projectLabel(p: Project): string {
@@ -696,6 +697,15 @@ export default function App() {
             <YoloPanel
               keyframes={activeData.keyframes}
               classes={availableClasses}
+            />
+            <DeliveryPanel
+              station={activeProject.station}
+              sku={activeProject.sku}
+              images={activeData.import?.images ?? []}
+              keyframes={activeData.keyframes}
+              classes={availableClasses}
+              docs={activeData.import?.docs ?? []}
+              labelsSource={activeData.import?.labelsSource ?? null}
             />
             <SopPanel
               sops={activeData.sops}
